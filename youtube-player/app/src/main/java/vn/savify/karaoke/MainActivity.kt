@@ -582,11 +582,11 @@ class MainActivity : Activity(), IframeHost {
         nextBar.setBackgroundColor(0xCC000000.toInt())
         nextBar.visibility = View.GONE
         nextBar.isFocusable = false
-        nextTv = lbl("", 30, Color.WHITE, true, 1)
+        nextTv = lbl("", 36, Color.WHITE, true, 1)
         nextTv.gravity = Gravity.CENTER_VERTICAL
         nextTv.isFocusable = false
         nextBar.addView(nextTv, FrameLayout.LayoutParams(-2, -1))
-        root.addView(nextBar, FrameLayout.LayoutParams(-1, p(60), Gravity.TOP))
+        root.addView(nextBar, FrameLayout.LayoutParams(-1, p(72), Gravity.TOP))
 
         volBox = LinearLayout(this)
         volBox.orientation = LinearLayout.VERTICAL
@@ -1245,7 +1245,7 @@ class MainActivity : Activity(), IframeHost {
     private fun refreshQueue() {
         val c = core ?: return
         val items = c.controller.queueItems()
-        val sig = items.joinToString("|") { it.itemId + it.title }
+        val sig = items.joinToString("|") { it.itemId + it.title + (if (isFav(it.videoId)) "*" else "") }
         queueCount.text = "${items.size} bài"
         val totalSec = items.sumOf { it.durationSec }
         val m = totalSec / 60
@@ -1297,17 +1297,24 @@ class MainActivity : Activity(), IframeHost {
             val btnRow = LinearLayout(this)
             btnRow.orientation = LinearLayout.HORIZONTAL
             val bPlay = qBtn("play", true, qi, true) { playQueueItem(qi) }
+            val fav = isFav(qi.videoId)
+            val bFav = qBtn("heart", false, qi, true) {
+                val hit = SearchHit(qi.videoId, qi.title, qi.channel, qi.durationSec)
+                if (isFav(qi.videoId)) removeFav(hit) else addFav(hit)
+                refreshQueue()
+            }
+            ((bFav as FrameLayout).getChildAt(0) as? IconView)?.set("heart", if (fav) PINK else MUTED)
             val bUp = qBtn("up", false, qi, i > 0) {
-                pendingQFocus = Pair(i - 1, 1)
+                pendingQFocus = Pair(i - 1, 2)
                 moveQueueItem(qi, i - 1)
             }
             val bDown = qBtn("down", false, qi, i < items.size - 1) {
-                pendingQFocus = Pair(i + 1, 2)
+                pendingQFocus = Pair(i + 1, 3)
                 moveQueueItem(qi, i + 1)
             }
             val bDel = qBtn("trash", false, qi, true) { removeQueueItem(qi) }
-            val all = listOf(bPlay, bUp, bDown, bDel)
-            all.forEachIndexed { k, v -> btnRow.addView(v, lin(p(52), p(42), r = if (k < all.size - 1) 8 else 0)) }
+            val all = listOf(bPlay, bFav, bUp, bDown, bDel)
+            all.forEachIndexed { k, v -> btnRow.addView(v, lin(p(46), p(42), r = if (k < all.size - 1) 6 else 0)) }
             info.addView(btnRow, lin(-2, -2, t = 8))
             row.addView(info, lin(0, -2, 1f, l = 12))
             row.setOnClickListener { playQueueItem(qi) }
@@ -2026,7 +2033,7 @@ class MainActivity : Activity(), IframeHost {
         val sw = (if (root.width > 0) root.width else p(1920)).toFloat()
         val dist = sw + tw
         nextAnim = android.animation.ValueAnimator.ofFloat(sw, -tw).apply {
-            duration = (dist / p(170) * 1000f).toLong().coerceAtLeast(4000L) // ~170 "dp-chuan"/giay
+            duration = (dist / p(95) * 1000f).toLong().coerceAtLeast(8000L) // ~95 "dp-chuan"/giay (cham)
             interpolator = android.view.animation.LinearInterpolator()
             repeatCount = android.animation.ValueAnimator.INFINITE
             addUpdateListener { nextTv.translationX = it.animatedValue as Float }
