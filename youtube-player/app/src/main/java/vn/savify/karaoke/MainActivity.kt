@@ -490,17 +490,12 @@ class MainActivity : Activity(), IframeHost {
         v.isFocusableInTouchMode = false
     }
 
-    /** Nut vua nhan/mat focus: phong to nhe + noi len tren cac nut ben canh de vong chon khong bi che. */
+    /** Nut vua nhan/mat focus: phong to nhe (chi scale, khong doi do cao/clip de khong anh huong cach ve man hinh). */
     private fun pop(v: View?, on: Boolean) {
         if (v == null || v is EditText || v === editBox || v.width <= 0) return
-        if (on) {
-            var a = v.parent
-            var n = 0
-            while (a is ViewGroup && n < 4) { a.clipChildren = false; a.clipToPadding = false; a = a.parent; n++ }
-        }
-        val sc2 = if (on) 1f + (p(18).toFloat() / maxOf(v.width, v.height)).coerceIn(0.02f, 0.09f) else 1f
+        val sc2 = if (on) 1f + (p(18).toFloat() / maxOf(v.width, v.height)).coerceIn(0.02f, 0.06f) else 1f
         v.animate().cancel()
-        v.animate().scaleX(sc2).scaleY(sc2).translationZ(if (on) p(12).toFloat() else 0f).setDuration(110).start()
+        v.animate().scaleX(sc2).scaleY(sc2).setDuration(110).start()
     }
 
     private fun lbl(text: String, size: Int, color: Int = TXT, bold: Boolean = false, lines: Int = 0): TextView {
@@ -1134,6 +1129,7 @@ class MainActivity : Activity(), IframeHost {
         fullscreen = true
         countdownTv.visibility = View.GONE
         savedFocus = currentFocus
+        pop(currentFocus, false)
         dash.visibility = View.INVISIBLE
         fsBtn.visibility = View.GONE
         resTag.visibility = View.GONE
@@ -1152,6 +1148,8 @@ class MainActivity : Activity(), IframeHost {
         nowBadge.visibility = View.VISIBLE
         applyVideoBox()
         fitSurface()
+        dash.requestLayout()
+        dash.invalidate()
         val target = savedFocus?.takeIf { it.isAttachedToWindow }
             ?: cardViews.firstOrNull() ?: fsBtn
         target.post { target.requestFocus() }
