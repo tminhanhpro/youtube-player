@@ -250,6 +250,7 @@ class MainActivity : Activity(), IframeHost {
 
     private val cats = ArrayList<Cat>()
     private val favs = ArrayList<SearchHit>()
+    private val favChannels = ArrayList<FavChannel>()
     private var favMode = false
     private var favSearchQuery = ""
     private lateinit var favBtn: LinearLayout
@@ -392,6 +393,8 @@ class MainActivity : Activity(), IframeHost {
         cats.addAll(Cats.load(c.settings.sp))
         favs.clear()
         favs.addAll(Favs.load(c.settings.sp))
+        favChannels.clear()
+        favChannels.addAll(FavChannels.load(c.settings.sp))
         if (gridCols != c.settings.gridCols) applyGridCols(c.settings.gridCols)
         renderCats()
         if (resumeFav) { resumeFav = false; showFavorites() }
@@ -1549,6 +1552,38 @@ class MainActivity : Activity(), IframeHost {
         if (favMode) renderFavs(pos)
     }
 
+    private fun isFavChannel(name: String) = favChannels.any { it.name.equals(name, true) }
+
+    private fun addFavChannel(h: SearchHit) {
+        val c = core ?: return
+        if (isFavChannel(h.channel)) { toast("Kênh này đã có trong Yêu thích"); return }
+        favChannels.add(0, FavChannel(h.channel, h.videoId))
+        FavChannels.save(c.settings.sp, favChannels)
+        toast("⭐ Đã thêm kênh: ${h.channel}")
+    }
+
+    private fun removeFavChannel(name: String) {
+        val c = core ?: return
+        if (!favChannels.removeAll { it.name.equals(name, true) }) return
+        FavChannels.save(c.settings.sp, favChannels)
+        toast("Đã bỏ kênh: $name")
+        if (favMode) renderFavs((currentFocus?.tag as? CardTag)?.index ?: 0)
+    }
+
+    /** Nut kenh yeu thich o dau trang Yeu thich: OK = xem video cua kenh, giu OK = bo kenh. */
+    private fun makeChannelChip(fc: FavChannel): View {
+        val b = lbl("📺  ${fc.name}", 22, TXT, true, 1)
+        b.gravity = Gravity.CENTER_VERTICAL
+        b.setPadding(p(20), 0, p(20), 0)
+        focusable(b, box(PANEL, 18, 2, BORDER), box(FOCUS_CARD, 18, 4, CYAN))
+        b.setOnClickListener {
+            leaveFavMode()
+            openChannel(SearchHit(fc.videoId, "", fc.name, 0))
+        }
+        b.setOnLongClickListener { removeFavChannel(fc.name); true }
+        return b
+    }
+
     private fun showFavorites() {
         val c = core ?: return
         searchJob?.cancel()
@@ -1573,9 +1608,25 @@ class MainActivity : Activity(), IframeHost {
         gridBox.removeAllViews()
         cardViews.clear()
         shownQuery = "\u0000fav"; shownCount = -1; shownFirst = null
-        status.text = if (favs.isEmpty()) "Chưa có bài yêu thích. Khi tìm kiếm, giữ phím OK trên bài hát để thêm vào đây."
-        else "❤ Yêu thích · ${favs.size} bài · OK: thêm vào hàng đợi · Giữ OK: menu (xoá khỏi Yêu thích, tải…)"
+        status.text = if (favs.isEmpty() && favChannels.isEmpty()) "Chưa có bài yêu thích. Khi tìm kiếm, giữ phím OK trên bài hát để thêm bài hoặc kênh vào đây."
+        else "❤ Yêu thích · ${favs.size} bài · ${favChannels.size} kênh · OK: thêm vào hàng đợi · Giữ OK: menu"
         val cols = gridCols
+        val chips = ArrayList<View>()
+        var ci = 0
+        while (ci < favChannels.size) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            for (k in 0 until cols) {
+                val idx = ci + k
+                if (idx < favChannels.size) {
+                    val chip = makeChannelChip(favChannels[idx])
+                    chips.add(chip)
+                    row.addView(chip, lin(cardW, p(60), r = if (k < cols - 1) 14 else 0))
+                } else row.addView(View(this), lin(cardW, 1))
+            }
+            gridBox.addView(row, lin(-1, -2, b = 14))
+            ci += cols
+        }
         var i = 0
         while (i < favs.size) {
             val row = LinearLayout(this)
@@ -1594,6 +1645,8 @@ class MainActivity : Activity(), IframeHost {
         if (cardViews.isNotEmpty() && !fullscreen) {
             val t = cardViews[focusIdx.coerceIn(0, cardViews.size - 1)]
             t.post { t.requestFocus() }
+        } else if (chips.isNotEmpty() && !fullscreen) {
+            chips[0].post { chips[0].requestFocus() }
         } else if (cardViews.isEmpty()) favBtn.requestFocus()
     }
 
@@ -2118,6 +2171,12 @@ class MainActivity : Activity(), IframeHost {
         item("▶  Phát ngay", true) { playNowItem(h.videoId, h.title, h.channel, h.durationSec) }
         item("＋  Thêm vào hàng đợi") { addHit(h, false) }
         item("📺  Xem video kênh này") { openChannel(h) }
+        if (h.channel.isNotBlank() && h.kind != "playlist") {
+            val fc = isFavChannel(h.channel)
+            item(if (fc) "💔  Bỏ kênh khỏi Yêu thích" else "⭐  Thêm kênh vào Yêu thích") {
+                if (fc) removeFavChannel(h.channel) else addFavChannel(h)
+            }
+        }
         dlg = showSheet(body, 560)
         (body.getChildAt(1) as? View)?.post { body.getChildAt(1).requestFocus() }
     }

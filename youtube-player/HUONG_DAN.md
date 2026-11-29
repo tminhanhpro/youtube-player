@@ -73,3 +73,7 @@ Lệnh từ điện thoại (thêm bài, âm lượng, thả tim, tin nhắn…)
 - **Không hiện phụ đề** (cả trình phát ExoPlayer lẫn IFRAME).
 - **Chất lượng phát mặc định 1080p** (đổi được trong Cài đặt: 360/480/720/1080).
 - **Đổi Cài đặt có hiệu lực ngay**: đổi trình phát / độ phân giải → bài đang phát tự tải lại và phát tiếp từ vị trí hiện tại; bật/tắt tự phát gợi ý, số bài mỗi hàng, tự phóng lớn cũng áp dụng liền (không cần thoát app).
+
+## Kênh yêu thích
+- Giữ **OK** (hoặc MENU) trên một bài → **⭐ Thêm kênh vào Yêu thích** (hoặc **💔 Bỏ kênh khỏi Yêu thích**).
+- Bấm nút ❤ Yêu thích: các kênh đã lưu hiện thành các nút 📺 ở đầu trang. **OK** = xem toàn bộ video của kênh, **giữ OK** = bỏ kênh.
