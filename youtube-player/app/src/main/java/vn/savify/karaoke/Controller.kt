@@ -408,6 +408,26 @@ class Controller(
         return n
     }
 
+    /** Thay toan bo hang doi bang [hits] va phat ngay bai dau. Tra ve so bai da dua vao hang doi/phat. */
+    fun replaceAndPlay(hits: List<SearchHit>, addedBy: String?): Int {
+        val vids = hits.filter { it.kind == "video" }.distinctBy { it.videoId }
+        if (vids.isEmpty()) return 0
+        queue.clear()
+        val before = current?.itemId
+        var n = 0
+        for (h in vids) {
+            try {
+                add(h.videoId, h.title, h.channel, h.durationSec, addedBy, "end", true)
+                n++
+            } catch (e: ApiError) {
+                if (e.code == "QUEUE_FULL") break
+            }
+        }
+        // Neu dang co bai phat (add() khong tu khoi dong bai moi) thi nhay sang bai dau cua danh sach
+        if (n > 0 && current?.itemId == before) skip()
+        return n
+    }
+
     fun noteActor(by: String?) {
         lastActor = by
         lastActorAt = System.currentTimeMillis()

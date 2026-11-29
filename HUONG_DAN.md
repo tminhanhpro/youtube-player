@@ -87,3 +87,16 @@ Thanh tiến trình ở khung ĐANG PHÁT giờ là thanh trượt chọn đư�
 ## Nút điều khiển khung ĐANG PHÁT
 - Hàng trên: lùi 10 giây · phát/tạm dừng · bài kế · tiến 10 giây.
 - Hàng dưới: **yêu thích bài đang phát** (❤ hồng = đã yêu thích, bấm lại để bỏ) · hát lại từ đầu · lặp lại (tắt → 1 bài → cả hàng đợi).
+
+## Yêu thích: 3 tab (Danh Sách Phát · Video · Kênh)
+- Bấm nút ❤ trên đầu để mở Yêu thích. Đầu trang có 3 nút tab: **Danh Sách Phát**, **Video**, **Kênh**.
+- **Danh Sách Phát**: mỗi danh sách là 1 hàng. OK trên hàng = đưa cả danh sách sang hàng đợi (thay hàng đợi hiện tại) và **phát video đầu ngay**. Giữ OK (hoặc phím MENU) = menu: phát ngay / thêm vào cuối hàng đợi / xoá.
+- **Video**: video lẻ yêu thích (như trước). **Kênh**: kênh yêu thích (OK = xem video của kênh, giữ OK = bỏ kênh).
+- **Nút “Lưu”** (bên trái “Dán Link” ở khung hàng đợi): lưu nguyên hàng đợi hiện tại thành 1 hàng trong tab Danh Sách Phát, tên là ngày giờ lưu (vd `29/11/2026 · 14:35`). Xoá bớt bài rồi bấm Lưu lần nữa sẽ tạo thêm 1 danh sách mới với ngày giờ mới. Danh sách lưu gồm cả bài đang phát (đứng đầu) và các bài trong hàng đợi.
+- **Xoá bất cứ thứ gì trong 3 tab** đều hiện hộp xác nhận lớn màu đỏ giữa màn hình (mặc định chọn “GIỮ LẠI”, phải chọn “XOÁ” mới xoá).
+- **Yêu thích playlist từ kết quả tìm kiếm**: giữ OK (hoặc MENU) trên playlist → “Thêm danh sách phát vào Yêu thích”; playlist hiện ❤ nhỏ khi đã yêu thích và nằm trong tab Danh Sách Phát.
+- **Tìm playlist bằng mã**: gõ vào ô tìm kiếm link playlist (`...?list=PLxxxx`) hoặc chỉ mã (`PLxxxx…`, `OLAK5uy_…`, `UU…`) để mở danh sách video của playlist. Nút **Dán Link** cũng nhận link/mã playlist và thêm cả danh sách vào hàng đợi (link có sẵn video `v=` thì vẫn thêm riêng video đó).
+
+### Xác nhận (hộp lớn màu đỏ giữa màn hình)
+- **Phát một danh sách đã lưu** sẽ thay hàng đợi hiện tại: nếu hàng đợi (gồm bài đang phát) chưa được lưu thành danh sách nào thì app hỏi lại; chọn “PHÁT & THAY” để tiếp tục hoặc “GIỮ LẠI” rồi bấm “Lưu” trước. Hàng đợi trống hoặc đã được lưu thì phát luôn, không hỏi.
+- **Bỏ tim ở bất kỳ đâu** (nút ❤ ở khung đang phát, nút ❤ trong hàng đợi, menu video/kênh/playlist khi tìm kiếm) cũng hiện hộp xác nhận “BỎ YÊU THÍCH”. Thêm tim thì vẫn thêm ngay.

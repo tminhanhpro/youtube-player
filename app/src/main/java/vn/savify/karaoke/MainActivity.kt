@@ -62,6 +62,7 @@ import java.util.Locale
 
 private class CardTag(val hit: SearchHit, val index: Int)
 private class QueueTag(val item: QueueItem)
+private class PlTag(val fp: FavPlaylist)
 
 /**
  * Youtube Player - giao dien TV 3 cot: [QR + the loai] [tim kiem + luoi ket qua] [dang phat + hang doi].
@@ -258,6 +259,8 @@ class MainActivity : Activity(), IframeHost {
     private val favs = ArrayList<SearchHit>()
     private val favChannels = ArrayList<FavChannel>()
     private var favMode = false
+    private val favPls = ArrayList<FavPlaylist>()
+    private var favTab = 0 // 0 = Danh Sach Phat, 1 = Video, 2 = Kenh
     private var favSearchQuery = ""
     private lateinit var favBtn: LinearLayout
     private lateinit var countdownTv: TextView
@@ -402,6 +405,8 @@ class MainActivity : Activity(), IframeHost {
         favs.addAll(Favs.load(c.settings.sp))
         favChannels.clear()
         favChannels.addAll(FavChannels.load(c.settings.sp))
+        favPls.clear()
+        favPls.addAll(FavPlaylists.load(c.settings.sp))
         if (gridCols != c.settings.gridCols) applyGridCols(c.settings.gridCols)
         renderCats()
         if (resumeFav) { resumeFav = false; showFavorites() }
@@ -419,8 +424,7 @@ class MainActivity : Activity(), IframeHost {
                 favs.clear()
                 favs.addAll(Favs.load(c.settings.sp))
                 if (favMode) {
-                    val fi = (currentFocus?.tag as? CardTag)?.index ?: 0
-                    renderFavs(fi)
+                    renderFavs(curFavIdx())
                 } else refreshHearts()
             }
         })
@@ -903,6 +907,11 @@ class MainActivity : Activity(), IframeHost {
         qf.gravity = Gravity.CENTER_VERTICAL
         queueTotal = lbl("", 18, MUTED, false, 1)
         qf.addView(queueTotal, lin(0, -2, 1f))
+        val save = lbl("Lưu", 22, RED, true)
+        focusable(save, box(Color.TRANSPARENT, 14), box(FOCUS, 14, 3, CYAN))
+        save.setPadding(p(14), p(6), p(14), p(6))
+        save.setOnClickListener { saveQueueAsPlaylist() }
+        qf.addView(save, lin(-2, -2))
         val paste = lbl("Dán Link", 22, RED, true)
         focusable(paste, box(Color.TRANSPARENT, 14), box(FOCUS, 14, 3, CYAN))
         paste.setPadding(p(14), p(6), p(14), p(6))
@@ -1315,8 +1324,15 @@ class MainActivity : Activity(), IframeHost {
             val fav = isFav(qi.videoId)
             val bFav = qBtn("heart", false, qi, true) {
                 val hit = SearchHit(qi.videoId, qi.title, qi.channel, qi.durationSec)
-                if (isFav(qi.videoId)) removeFav(hit) else addFav(hit)
-                refreshQueue()
+                if (isFav(qi.videoId)) {
+                    confirmDanger("BỎ YÊU THÍCH VIDEO?", qi.title, "Video sẽ bị xoá khỏi tab Video trong Yêu thích.", "BỎ YÊU THÍCH") {
+                        removeFav(hit)
+                        refreshQueue()
+                    }
+                } else {
+                    addFav(hit)
+                    refreshQueue()
+                }
             }
             ((bFav as FrameLayout).getChildAt(0) as? IconView)?.set("heart", if (fav) PINK else MUTED)
             val bUp = qBtn("up", false, qi, i > 0) {
@@ -1514,9 +1530,9 @@ class MainActivity : Activity(), IframeHost {
         }
         val hv = IconView(this, "heart", PINK)
         hv.tag = "heart"
-        hv.visibility = if (!isPl && isFav(h.videoId)) View.VISIBLE else View.GONE
+        hv.visibility = if (if (isPl) isFavPlaylist(h.videoId) else isFav(h.videoId)) View.VISIBLE else View.GONE
         val hlp = FrameLayout.LayoutParams(p(30), p(30), Gravity.TOP or Gravity.START)
-        hlp.setMargins(p(8), p(8), 0, 0)
+        hlp.setMargins(p(8), if (isPl) p(42) else p(8), 0, 0) // playlist: tim nam duoi nhan "DANH SACH PHAT"
         th.addView(hv, hlp)
         if (isPl) {
             val tagPl = lbl("DANH SÁCH PHÁT", 15, Color.WHITE, true)
@@ -1556,7 +1572,7 @@ class MainActivity : Activity(), IframeHost {
         Img.load(iv, if (h.thumb.isNotEmpty()) h.thumb else Util.thumb(h.videoId))
         c.setOnClickListener { if (isPl) openPlaylist(h) else addHit(h, false) }
         // OK 1 lan = them vao hang doi; giu OK (hoac MENU) = hop menu: Yeu thich / Tai nhac / Phat ngay / Hang doi
-        c.setOnLongClickListener { if (isPl) addPlaylist(h) else showCardMenu(h); true }
+        c.setOnLongClickListener { if (isPl) showPlaylistMenu(h) else showCardMenu(h); true }
         c.setOnFocusChangeListener { _, f ->
             if (f) {
                 val total = core?.controller?.search?.value?.results?.size ?: 0
@@ -1582,7 +1598,16 @@ class MainActivity : Activity(), IframeHost {
         val cur = core?.controller?.currentItem()
         if (cur == null) { toast("Chưa có bài đang phát"); return }
         val hit = SearchHit(cur.videoId, cur.title, cur.channel, cur.durationSec)
-        if (isFav(cur.videoId)) removeFav(hit) else addFav(hit)
+        if (isFav(cur.videoId)) {
+            confirmDanger("BỎ YÊU THÍCH VIDEO?", cur.title, "Video sẽ bị xoá khỏi tab Video trong Yêu thích.", "BỎ YÊU THÍCH") {
+                removeFav(hit)
+                renderNowFav()
+                lastQueueSig = ""
+                refreshQueue()
+            }
+            return
+        }
+        addFav(hit)
         renderNowFav()
         lastQueueSig = "" // ve lai hang doi de tim cua bai trung cap nhat
         refreshQueue()
@@ -1604,7 +1629,8 @@ class MainActivity : Activity(), IframeHost {
         renderNowFav()
         for (cv in cardViews) {
             val tg = cv.tag as? CardTag ?: continue
-            cv.findViewWithTag<View>("heart")?.visibility = if (isFav(tg.hit.videoId)) View.VISIBLE else View.GONE
+            val on = if (tg.hit.kind == "playlist") isFavPlaylist(tg.hit.videoId) else isFav(tg.hit.videoId)
+            cv.findViewWithTag<View>("heart")?.visibility = if (on) View.VISIBLE else View.GONE
         }
     }
 
@@ -1645,7 +1671,7 @@ class MainActivity : Activity(), IframeHost {
         if (!favChannels.removeAll { it.name.equals(name, true) }) return
         FavChannels.save(c.settings.sp, favChannels)
         toast("Đã bỏ kênh: $name")
-        if (favMode) renderFavs((currentFocus?.tag as? CardTag)?.index ?: 0)
+        if (favMode) renderFavs(curFavIdx())
     }
 
     /** Nut kenh yeu thich o dau trang Yeu thich: OK = xem video cua kenh, giu OK = bo kenh. */
@@ -1658,7 +1684,10 @@ class MainActivity : Activity(), IframeHost {
             leaveFavMode()
             openChannel(SearchHit(fc.videoId, "", fc.name, 0))
         }
-        b.setOnLongClickListener { removeFavChannel(fc.name); true }
+        b.setOnLongClickListener {
+            confirmDanger("BỎ KÊNH YÊU THÍCH?", fc.name, "Kênh sẽ bị xoá khỏi tab Kênh trong Yêu thích.") { removeFavChannel(fc.name) }
+            true
+        }
         return b
     }
 
@@ -1682,50 +1711,300 @@ class MainActivity : Activity(), IframeHost {
         cardViews.clear()
     }
 
-    private fun renderFavs(focusIdx: Int) {
+    private fun curFavIdx(): Int = when (val t = currentFocus?.tag) {
+        is CardTag -> t.index
+        is PlTag -> favPls.indexOfFirst { it.id == t.fp.id }.coerceAtLeast(0)
+        else -> 0
+    }
+
+    private fun renderFavs(focusIdx: Int, focusTab: Boolean = false) {
         gridBox.removeAllViews()
         cardViews.clear()
         shownQuery = "\u0000fav"; shownCount = -1; shownFirst = null
-        status.text = if (favs.isEmpty() && favChannels.isEmpty()) "Chưa có bài yêu thích. Khi tìm kiếm, giữ phím OK trên bài hát để thêm bài hoặc kênh vào đây."
-        else "❤ Yêu thích · ${favs.size} bài · ${favChannels.size} kênh · OK: thêm vào hàng đợi · Giữ OK: menu"
         val cols = gridCols
-        val chips = ArrayList<View>()
-        var ci = 0
-        while (ci < favChannels.size) {
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            for (k in 0 until cols) {
-                val idx = ci + k
-                if (idx < favChannels.size) {
-                    val chip = makeChannelChip(favChannels[idx])
-                    chips.add(chip)
-                    row.addView(chip, lin(cardW, p(60), r = if (k < cols - 1) 14 else 0))
-                } else row.addView(View(this), lin(cardW, 1))
-            }
-            gridBox.addView(row, lin(-1, -2, b = 14))
-            ci += cols
+
+        // 3 nut tab o dau trang: Danh Sach Phat | Video | Kenh
+        val tabViews = ArrayList<View>()
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        val names = listOf("☰  Danh Sách Phát (${favPls.size})", "▶  Video (${favs.size})", "📺  Kênh (${favChannels.size})")
+        names.forEachIndexed { i, nm ->
+            val sel = i == favTab
+            val tv = lbl(nm, 24, if (sel) Color.WHITE else TXT, true, 1)
+            tv.gravity = Gravity.CENTER
+            focusable(
+                tv,
+                if (sel) box(RED, 20) else box(PANEL, 20, 2, BORDER),
+                box(if (sel) RED else FOCUS_CARD, 20, 4, CYAN)
+            )
+            tv.setOnClickListener { favTab = i; renderFavs(0, true) }
+            tabViews.add(tv)
+            bar.addView(tv, lin(0, p(60), 1f, r = if (i < names.size - 1) 12 else 0))
         }
-        var i = 0
-        while (i < favs.size) {
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            for (k in 0 until cols) {
-                val idx = i + k
-                if (idx < favs.size) {
-                    val cv = makeCard(favs[idx], idx)
-                    row.addView(cv, lin(cardW, -2, r = if (k < cols - 1) 14 else 0))
-                    cardViews.add(cv)
-                } else row.addView(View(this), lin(cardW, 1))
+        gridBox.addView(bar, lin(-1, -2, b = 16))
+
+        val content = ArrayList<View>()
+        when (favTab) {
+            0 -> {
+                status.text = if (favPls.isEmpty()) "Chưa có danh sách phát. Bấm “Lưu” ở khung hàng đợi để lưu cả hàng đợi, hoặc giữ OK trên một playlist khi tìm kiếm để yêu thích."
+                else "☰ ${favPls.size} danh sách phát · OK: phát ngay (thay hàng đợi) · Giữ OK: menu / xoá"
+                for (fp in favPls) {
+                    val r = makePlaylistRow(fp)
+                    content.add(r)
+                    gridBox.addView(r, lin(-1, -2, b = 12))
+                }
             }
-            gridBox.addView(row, lin(-1, -2, b = 14))
-            i += cols
+            1 -> {
+                status.text = if (favs.isEmpty()) "Chưa có video yêu thích. Khi tìm kiếm, giữ phím OK trên video để thêm vào đây."
+                else "❤ ${favs.size} video · OK: thêm vào hàng đợi · Giữ OK: menu"
+                var i = 0
+                while (i < favs.size) {
+                    val row = LinearLayout(this)
+                    row.orientation = LinearLayout.HORIZONTAL
+                    for (k in 0 until cols) {
+                        val idx = i + k
+                        if (idx < favs.size) {
+                            val cv = makeCard(favs[idx], idx)
+                            row.addView(cv, lin(cardW, -2, r = if (k < cols - 1) 14 else 0))
+                            cardViews.add(cv)
+                            content.add(cv)
+                        } else row.addView(View(this), lin(cardW, 1))
+                    }
+                    gridBox.addView(row, lin(-1, -2, b = 14))
+                    i += cols
+                }
+            }
+            else -> {
+                status.text = if (favChannels.isEmpty()) "Chưa có kênh yêu thích. Khi tìm kiếm, giữ OK trên video rồi chọn “Thêm kênh vào Yêu thích”."
+                else "📺 ${favChannels.size} kênh · OK: xem video của kênh · Giữ OK: bỏ kênh"
+                var ci = 0
+                while (ci < favChannels.size) {
+                    val row = LinearLayout(this)
+                    row.orientation = LinearLayout.HORIZONTAL
+                    for (k in 0 until cols) {
+                        val idx = ci + k
+                        if (idx < favChannels.size) {
+                            val chip = makeChannelChip(favChannels[idx])
+                            content.add(chip)
+                            row.addView(chip, lin(cardW, p(60), r = if (k < cols - 1) 14 else 0))
+                        } else row.addView(View(this), lin(cardW, 1))
+                    }
+                    gridBox.addView(row, lin(-1, -2, b = 14))
+                    ci += cols
+                }
+            }
         }
-        if (cardViews.isNotEmpty() && !fullscreen) {
-            val t = cardViews[focusIdx.coerceIn(0, cardViews.size - 1)]
-            t.post { t.requestFocus() }
-        } else if (chips.isNotEmpty() && !fullscreen) {
-            chips[0].post { chips[0].requestFocus() }
-        } else if (cardViews.isEmpty()) favBtn.requestFocus()
+        if (fullscreen) return
+        val target = if (focusTab || content.isEmpty()) tabViews[favTab] else content[focusIdx.coerceIn(0, content.size - 1)]
+        target.post { target.requestFocus() }
+    }
+
+    /** Mot hang trong tab Danh Sach Phat: OK = thay hang doi bang danh sach nay va phat bai dau ngay. */
+    private fun makePlaylistRow(fp: FavPlaylist): View {
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        r.setPadding(p(12), p(10), p(18), p(10))
+        focusable(r, box(PANEL, 18, 2, BORDER), box(FOCUS_CARD, 18, 4, CYAN))
+        val iv = ImageView(this)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+        iv.setBackgroundColor(THUMB)
+        r.addView(iv, lin(p(128), p(72)))
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_VERTICAL
+        col.addView(lbl(fp.name.ifBlank { "Danh sách phát" }, 26, TXT, true, 1), lin(-1, -2))
+        val sub = if (fp.plId.isNotEmpty()) "☰ Playlist YouTube" + (if (fp.count > 0) " · ${fp.count} video" else "")
+        else "💾 ${fp.items.size} bài · ${fp.items.firstOrNull()?.title ?: ""}"
+        col.addView(lbl(sub, 20, MUTED, false, 1), lin(-1, -2, t = 4))
+        r.addView(col, lin(0, -2, 1f, l = 16))
+        r.addView(lbl("▶ Phát", 22, RED, true), lin(-2, -2, l = 10))
+        r.tag = PlTag(fp)
+        val th = if (fp.thumb.isNotEmpty()) fp.thumb else fp.items.firstOrNull()?.let { Util.thumb(it.videoId) } ?: ""
+        if (th.isNotEmpty()) Img.load(iv, th)
+        r.setOnClickListener { playFavPlaylist(fp, false) }
+        r.setOnLongClickListener { showFavPlMenu(fp); true }
+        return r
+    }
+
+    /** Dua danh sach vao hang doi: replace = true -> thay ca hang doi va phat bai dau ngay; false -> them vao cuoi. */
+    private fun playFavPlaylist(fp: FavPlaylist, append: Boolean) {
+        val c = core ?: return
+        if (!append) {
+            // Hang doi hien tai (gom bai dang phat) se bi thay: neu chua duoc luu o dau thi phai xac nhan
+            val cur = c.controller.currentItem()
+            val q = c.controller.queueItems()
+            val ids = (listOfNotNull(cur) + q).map { it.videoId }.distinct()
+            val sig = ids.joinToString("|")
+            val saved = favPls.any { it.plId.isEmpty() && it.items.joinToString("|") { x -> x.videoId } == sig }
+            if (q.isNotEmpty() && !saved) {
+                confirmDanger(
+                    "THAY HÀNG ĐỢI HIỆN TẠI?", fp.name,
+                    "Hàng đợi hiện tại (${ids.size} bài) CHƯA ĐƯỢC LƯU và sẽ bị mất.\nBấm GIỮ LẠI rồi nhấn “Lưu” nếu muốn giữ.",
+                    yesText = "PHÁT & THAY"
+                ) { runFavPlaylist(fp, false) }
+                return
+            }
+        }
+        runFavPlaylist(fp, append)
+    }
+
+    private fun runFavPlaylist(fp: FavPlaylist, append: Boolean) {
+        val c = core ?: return
+        scope.launch {
+            try {
+                val hits = if (fp.plId.isNotEmpty()) {
+                    toast("Đang tải danh sách phát…")
+                    withContext(Dispatchers.IO) { SearchService.playlistVideos(fp.plId, 200) }
+                } else fp.items
+                if (hits.isEmpty()) { toast("Danh sách này đang trống"); return@launch }
+                if (append) {
+                    val n = c.controller.addMany(hits, "TV")
+                    toast(if (n > 0) "Đã thêm $n bài vào hàng đợi" else "Không thêm được bài nào (đã có trong hàng đợi?)")
+                } else {
+                    val n = c.controller.replaceAndPlay(hits, "TV")
+                    toast(if (n > 0) "▶ Đang phát danh sách: ${fp.name} · $n bài" else "Không phát được danh sách này")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast("Không mở được danh sách phát")
+            }
+        }
+    }
+
+    private fun showFavPlMenu(fp: FavPlaylist) {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl(fp.name, 22, MUTED, false, 2), lin(-1, -2, b = 14))
+        var dlg: AlertDialog? = null
+        fun item(text: String, red: Boolean = false, act: () -> Unit) {
+            body.addView(sheetBtn(text, red) { dlg?.dismiss(); act() }, lin(-1, p(56), t = 10))
+        }
+        item("▶  Phát ngay (thay hàng đợi)", true) { playFavPlaylist(fp, false) }
+        item("＋  Thêm vào cuối hàng đợi") { playFavPlaylist(fp, true) }
+        item("🗑  Xoá danh sách này") {
+            confirmDanger("XOÁ DANH SÁCH PHÁT?", fp.name, "Danh sách này sẽ bị xoá khỏi Yêu thích.") { removeFavPlaylist(fp) }
+        }
+        dlg = showSheet(body, 560)
+        (body.getChildAt(1) as? View)?.post { body.getChildAt(1).requestFocus() }
+    }
+
+    /** Menu playlist trong ket qua tim kiem: mo / them vao hang doi / yeu thich. */
+    private fun showPlaylistMenu(h: SearchHit) {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl(h.title, 22, MUTED, false, 2), lin(-1, -2, b = 14))
+        var dlg: AlertDialog? = null
+        fun item(text: String, red: Boolean = false, act: () -> Unit) {
+            body.addView(sheetBtn(text, red) { dlg?.dismiss(); act() }, lin(-1, p(56), t = 10))
+        }
+        val fav = isFavPlaylist(h.videoId)
+        item(if (fav) "💔  Bỏ danh sách phát khỏi Yêu thích" else "❤  Thêm danh sách phát vào Yêu thích") {
+            if (!fav) addFavPlaylist(h)
+            else confirmDanger("BỎ DANH SÁCH PHÁT YÊU THÍCH?", h.title, "Danh sách phát sẽ bị xoá khỏi tab Danh Sách Phát trong Yêu thích.", "BỎ YÊU THÍCH") { removeFavPlaylistById(h.videoId) }
+        }
+        item("☰  Mở danh sách (xem video)", true) { openPlaylist(h) }
+        item("＋  Thêm cả danh sách vào hàng đợi") { addPlaylist(h) }
+        dlg = showSheet(body, 560)
+        (body.getChildAt(1) as? View)?.post { body.getChildAt(1).requestFocus() }
+    }
+
+    private fun isFavPlaylist(plId: String) = favPls.any { it.plId == plId }
+
+    private fun addFavPlaylist(h: SearchHit) {
+        val c = core ?: return
+        if (isFavPlaylist(h.videoId)) { toast("Danh sách phát này đã có trong Yêu thích"); return }
+        val now = System.currentTimeMillis()
+        favPls.add(0, FavPlaylist(now.toString(), h.title.ifBlank { "Danh sách phát" }, h.videoId, h.count, h.thumb, now, emptyList()))
+        FavPlaylists.save(c.settings.sp, favPls)
+        refreshHearts()
+        toast("❤ Đã thêm danh sách phát vào Yêu thích: ${h.title}")
+    }
+
+    private fun removeFavPlaylistById(plId: String) {
+        favPls.firstOrNull { it.plId == plId }?.let { removeFavPlaylist(it) }
+    }
+
+    private fun removeFavPlaylist(fp: FavPlaylist) {
+        val c = core ?: return
+        val pos = favPls.indexOfFirst { it.id == fp.id }
+        if (pos < 0) return
+        favPls.removeAt(pos)
+        FavPlaylists.save(c.settings.sp, favPls)
+        toast("Đã xoá danh sách phát")
+        if (favMode) renderFavs(pos) else refreshHearts()
+    }
+
+    /** Nut "Luu" o khung hang doi: luu nguyen hang doi thanh 1 hang trong Yeu thich > Danh Sach Phat, ten theo ngay gio. */
+    private fun saveQueueAsPlaylist() {
+        val c = core ?: return
+        // Luu ca bai dang phat (dung dau danh sach) + cac bai trong hang doi
+        val items = ArrayList<QueueItem>()
+        c.controller.currentItem()?.let { items.add(it) }
+        items.addAll(c.controller.queueItems())
+        if (items.isEmpty()) { toast("Chưa có bài đang phát hay danh sách chờ, chưa có gì để lưu"); return }
+        val hits = items.map { SearchHit(it.videoId, it.title, it.channel, it.durationSec) }.distinctBy { it.videoId }
+        val sig = hits.joinToString("|") { it.videoId }
+        val last = favPls.firstOrNull { it.plId.isEmpty() }
+        if (last != null && last.items.joinToString("|") { it.videoId } == sig) {
+            toast("Danh sách này đã được lưu rồi (${last.name})")
+            return
+        }
+        val d = Date()
+        var name = SimpleDateFormat("dd/MM/yyyy · HH:mm", Locale.getDefault()).format(d)
+        if (favPls.any { it.name == name }) name = SimpleDateFormat("dd/MM/yyyy · HH:mm:ss", Locale.getDefault()).format(d)
+        favPls.add(0, FavPlaylist(d.time.toString(), name, "", hits.size, "", d.time, hits))
+        FavPlaylists.save(c.settings.sp, favPls)
+        toast("💾 Đã lưu danh sách phát $name · ${hits.size} bài (xem ở ❤ Yêu thích → Danh Sách Phát)")
+        if (favMode) renderFavs(0)
+    }
+
+    /** Hop xac nhan xoa: to, ro, mau do, giua man hinh. Mac dinh focus vao "GIU LAI" de bam nham khong bi xoa. */
+    private fun confirmDanger(title: String, name: String, note: String, yesText: String = "XOÁ", onYes: () -> Unit) {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.gravity = Gravity.CENTER_HORIZONTAL
+        val head = lbl("⚠  $title", 40, Color.WHITE, true, 2)
+        head.gravity = Gravity.CENTER
+        head.background = box(RED, 22)
+        head.setPadding(p(20), p(18), p(20), p(18))
+        body.addView(head, lin(-1, -2))
+        val t2 = lbl("“$name”", 34, RED, true, 3)
+        t2.gravity = Gravity.CENTER
+        body.addView(t2, lin(-1, -2, t = 26))
+        val t3 = lbl(note, 24, MUTED)
+        t3.gravity = Gravity.CENTER
+        body.addView(t3, lin(-1, -2, t = 12))
+        var dlg: AlertDialog? = null
+        fun bigBtn(text: String, red: Boolean, act: () -> Unit): TextView {
+            val b = lbl(text, 34, if (red) Color.WHITE else TXT, true)
+            b.gravity = Gravity.CENTER
+            focusable(
+                b,
+                if (red) box(RED, 22) else box(BTN, 22, 2, BTN_BORDER),
+                box(if (red) RED else FOCUS2, 22, 6, CYAN)
+            )
+            b.setOnClickListener { act() }
+            return b
+        }
+        val keep = bigBtn("GIỮ LẠI", false) { dlg?.dismiss() }
+        val del = bigBtn(yesText, true) { dlg?.dismiss(); onYes() }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.addView(keep, lin(0, p(88), 1f, r = 16))
+        row.addView(del, lin(0, p(88), 1f))
+        body.addView(row, lin(-1, -2, t = 30))
+        val wrap = LinearLayout(this)
+        wrap.orientation = LinearLayout.VERTICAL
+        wrap.setPadding(p(32), p(28), p(32), p(28))
+        wrap.addView(body, lin(-1, -2))
+        val d = track(AlertDialog.Builder(this).setView(wrap))
+        d.window?.setBackgroundDrawable(box(PANEL, 32, 6, RED))
+        d.window?.setLayout(p(860), ViewGroup.LayoutParams.WRAP_CONTENT)
+        d.window?.setGravity(Gravity.CENTER)
+        dlg = d
+        keep.requestFocus()
     }
 
     private fun addHit(h: SearchHit, priority: Boolean) {
@@ -1745,6 +2024,11 @@ class MainActivity : Activity(), IframeHost {
         // Dan link YouTube -> them thang bai do
         if (q.contains("youtu") && Util.parseVideoId(q) != null) {
             addFromLink(q)
+            return
+        }
+        // Dan link playlist (...list=MA) hoac chi ma playlist -> mo danh sach video cua playlist
+        PlaylistLink.parse(q)?.let { id ->
+            openPlaylist(SearchHit(id, "", "", 0, "playlist"))
             return
         }
         syncCatToQuery(q)
@@ -2320,7 +2604,10 @@ class MainActivity : Activity(), IframeHost {
             body.addView(b, lin(-1, p(56), t = 10))
         }
         val fav = isFav(h.videoId)
-        item(if (fav) "💔  Xoá khỏi Yêu thích" else "❤  Thêm Yêu thích") { if (fav) removeFav(h) else addFav(h) }
+        item(if (fav) "💔  Xoá khỏi Yêu thích" else "❤  Thêm Yêu thích") {
+            if (!fav) addFav(h)
+            else confirmDanger("BỎ YÊU THÍCH VIDEO?", h.title, "Video sẽ bị xoá khỏi tab Video trong Yêu thích.", "BỎ YÊU THÍCH") { removeFav(h) }
+        }
         item("⬇  Tải nhạc") { downloadHit(h) }
         item("▶  Phát ngay", true) { playNowItem(h.videoId, h.title, h.channel, h.durationSec) }
         item("＋  Thêm vào hàng đợi") { addHit(h, false) }
@@ -2328,7 +2615,8 @@ class MainActivity : Activity(), IframeHost {
         if (h.channel.isNotBlank() && h.kind != "playlist") {
             val fc = isFavChannel(h.channel)
             item(if (fc) "💔  Bỏ kênh khỏi Yêu thích" else "⭐  Thêm kênh vào Yêu thích") {
-                if (fc) removeFavChannel(h.channel) else addFavChannel(h)
+                if (!fc) addFavChannel(h)
+                else confirmDanger("BỎ KÊNH YÊU THÍCH?", h.channel, "Kênh sẽ bị xoá khỏi tab Kênh trong Yêu thích.", "BỎ YÊU THÍCH") { removeFavChannel(h.channel) }
             }
         }
         dlg = showSheet(body, 560)
@@ -2383,13 +2671,13 @@ class MainActivity : Activity(), IframeHost {
 
     private fun showPasteLink() {
         val et = EditText(this)
-        et.hint = "Dán link YouTube (https://youtu.be/...)"
+        et.hint = "Dán link YouTube hoặc mã/link danh sách phát"
         et.setSingleLine(true)
         et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             val t = cm.primaryClip?.getItemAt(0)?.text?.toString()
-            if (!t.isNullOrBlank() && t.contains("youtu")) et.setText(t)
+            if (!t.isNullOrBlank() && (t.contains("youtu") || PlaylistLink.parse(t) != null)) et.setText(t)
         } catch (e: Exception) {
         }
         val d = track(
@@ -2407,7 +2695,10 @@ class MainActivity : Activity(), IframeHost {
         val q = raw.trim()
         val id = if (q.contains("youtu")) Util.parseVideoId(q) else null
         if (id == null) {
-            toast("Link YouTube không hợp lệ")
+            // Khong co video: thu coi la link/ma playlist -> them ca danh sach vao hang doi
+            val pl = PlaylistLink.parse(q)
+            if (pl != null) addPlaylist(SearchHit(pl, "", "", 0, "playlist"))
+            else toast("Link YouTube không hợp lệ")
             return
         }
         scope.launch {
@@ -3113,7 +3404,8 @@ class MainActivity : Activity(), IframeHost {
         }
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             when (val tag = currentFocus?.tag) {
-                is CardTag -> if (tag.hit.kind == "playlist") addPlaylist(tag.hit) else showCardMenu(tag.hit)
+                is CardTag -> if (tag.hit.kind == "playlist") showPlaylistMenu(tag.hit) else showCardMenu(tag.hit)
+                is PlTag -> showFavPlMenu(tag.fp)
                 is QueueTag -> removeQueueItem(tag.item)
                 else -> showSettings()
             }
