@@ -183,6 +183,8 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var qrCard: LinearLayout
     private lateinit var dlBadge: TextView
     private lateinit var repeatBtn: View
+    private lateinit var nowFavBtn: View
+    private lateinit var nowFavIcon: IconView
     private lateinit var repeatIcon: IconView
     private lateinit var volSlider: SliderView
     private var dlDialog: AlertDialog? = null
@@ -1023,7 +1025,8 @@ class MainActivity : Activity(), IframeHost {
         prog.addView(timeR, lin(-2, -2))
         now.addView(prog, lin(-1, -2, t = 12))
 
-        // 6 nut: lui 10s | phat/dung | bai tiep | tua 10s | phat lai tu dau | lap lai
+        // Hang tren: lui 10s | phat/dung | bai tiep | tua 10s
+        // Hang duoi: yeu thich bai dang phat | phat lai tu dau | lap lai
         val ctr = LinearLayout(this)
         ctr.orientation = LinearLayout.HORIZONTAL
         val b1 = tbtn("rew", false) { core?.controller?.seekTo(null, -10_000L) }
@@ -1034,6 +1037,15 @@ class MainActivity : Activity(), IframeHost {
         playIcon = b2.second
         val b3 = tbtn("next", false) { core?.controller?.skip() }
         val b4 = tbtn("ff", false) { core?.controller?.seekTo(null, 10_000L) }
+        val bs = listOf(b1.first, b2.first, b3.first, b4.first)
+        bs.forEachIndexed { i, v -> ctr.addView(v, lin(0, p(76), 1f, r = if (i < bs.size - 1) 8 else 0)) }
+        now.addView(ctr, lin(-1, -2, t = 16))
+
+        val ctr2 = LinearLayout(this)
+        ctr2.orientation = LinearLayout.HORIZONTAL
+        val bf = tbtn("heart", false) { toggleNowFav() }
+        nowFavBtn = bf.first
+        nowFavIcon = bf.second
         val b5 = tbtn("replay", false) {
             core?.controller?.restart()
             toast("Phát lại từ đầu")
@@ -1044,10 +1056,12 @@ class MainActivity : Activity(), IframeHost {
         }
         repeatBtn = b6.first
         repeatIcon = b6.second
-        val bs = listOf(b1.first, b2.first, b3.first, b4.first, b5.first, b6.first)
-        bs.forEachIndexed { i, v -> ctr.addView(v, lin(0, p(76), 1f, r = if (i < bs.size - 1) 8 else 0)) }
-        now.addView(ctr, lin(-1, -2, t = 16))
+        val bs2 = listOf(bf.first, b5.first, b6.first)
+        bs2.forEach { ctr2.addView(it, lin(0, p(76), 1f, r = 8)) }
+        ctr2.addView(spacer(), lin(0, 1, 1f)) // giu 3 nut cung co voi hang tren (4 cot)
+        now.addView(ctr2, lin(-1, -2, t = 12))
         renderRepeat(0)
+        renderNowFav()
 
         // Am luong: [-] ---o--- [+]
         val vr = LinearLayout(this)
@@ -1237,6 +1251,7 @@ class MainActivity : Activity(), IframeHost {
 
         titleTv.text = u.nowTitle ?: "Chưa có bài hát"
         subTv.text = core?.controller?.currentItem()?.channel ?: ""
+        renderNowFav()
         if (u.state == PState.IDLE) exitFullscreen()
         refreshQueue()
     }
@@ -1563,7 +1578,30 @@ class MainActivity : Activity(), IframeHost {
         )
     }
 
+    private fun toggleNowFav() {
+        val cur = core?.controller?.currentItem()
+        if (cur == null) { toast("Chưa có bài đang phát"); return }
+        val hit = SearchHit(cur.videoId, cur.title, cur.channel, cur.durationSec)
+        if (isFav(cur.videoId)) removeFav(hit) else addFav(hit)
+        renderNowFav()
+        lastQueueSig = "" // ve lai hang doi de tim cua bai trung cap nhat
+        refreshQueue()
+    }
+
+    private fun renderNowFav() {
+        if (!::nowFavIcon.isInitialized) return
+        val cur = core?.controller?.currentItem()
+        val on = cur != null && isFav(cur.videoId)
+        nowFavIcon.set("heart", if (on) PINK else MUTED)
+        focusable(
+            nowFavBtn,
+            if (on) box(0x33FF4D8D, 24, 2, PINK) else box(PANEL2, 24, 2, BORDER),
+            box(BTN2, 24, 4, CYAN)
+        )
+    }
+
     private fun refreshHearts() {
+        renderNowFav()
         for (cv in cardViews) {
             val tg = cv.tag as? CardTag ?: continue
             cv.findViewWithTag<View>("heart")?.visibility = if (isFav(tg.hit.videoId)) View.VISIBLE else View.GONE
@@ -1588,6 +1626,7 @@ class MainActivity : Activity(), IframeHost {
         Favs.save(c.settings.sp, favs)
         c.controller.bumpFavVersion()
         toast("Đã xoá khỏi Yêu thích")
+        renderNowFav()
         if (favMode) renderFavs(pos)
     }
 

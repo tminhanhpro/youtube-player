@@ -83,3 +83,7 @@ Còn khoảng 20 giây là hết bài (và có bài kế tiếp: đầu hàng đ
 
 ## Thanh tua bằng remote
 Thanh tiến trình ở khung ĐANG PHÁT giờ là thanh trượt chọn được bằng remote, giống thanh âm lượng: di chuyển tới thanh, bấm **Trái/Phải** để tua 10 giây; **giữ phím** thì tua nhanh dần (30 giây, rồi 60 giây mỗi bước). Cảm ứng cũng kéo được.
+
+## Nút điều khiển khung ĐANG PHÁT
+- Hàng trên: lùi 10 giây · phát/tạm dừng · bài kế · tiến 10 giây.
+- Hàng dưới: **yêu thích bài đang phát** (❤ hồng = đã yêu thích, bấm lại để bỏ) · hát lại từ đầu · lặp lại (tắt → 1 bài → cả hàng đợi).
