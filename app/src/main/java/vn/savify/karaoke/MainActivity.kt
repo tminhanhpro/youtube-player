@@ -102,6 +102,8 @@ class MainActivity : Activity(), IframeHost {
     private var FOCUS = 0
     private var FOCUS2 = 0
     private var FOCUS_CARD = 0
+    private var RING = 0xFFFFD600.toInt()      // vong sang quanh nut dang chon bang remote
+    private var FOCUS_FILL = 0
 
     private fun applyTheme() {
         if (dark) {
@@ -110,12 +112,14 @@ class MainActivity : Activity(), IframeHost {
             TXT = Color.WHITE; TXT2 = 0xFFD6D6E2.toInt()
             BTN = 0xFF2A2A38.toInt(); BTN_BORDER = 0xFF44445A.toInt(); BTN2 = 0xFF26263A.toInt()
             THUMB = 0xFF1B1B26.toInt(); FOCUS = 0x22FFFFFF; FOCUS2 = 0x33FFFFFF; FOCUS_CARD = 0xFF1A2230.toInt()
+            RING = 0xFFFFD600.toInt(); FOCUS_FILL = 0x55FFD600
         } else {
             BG = 0xFFF1F3F8.toInt(); PANEL = 0xFFFFFFFF.toInt(); PANEL2 = 0xFFE9ECF3.toInt()
             BORDER = 0xFFCDD2DF.toInt(); MUTED = 0xFF5B6074.toInt()
             TXT = 0xFF14141C.toInt(); TXT2 = 0xFF2B2E3D.toInt()
             BTN = 0xFFE3E6EE.toInt(); BTN_BORDER = 0xFFB9BFCF.toInt(); BTN2 = 0xFFD5D9E5.toInt()
             THUMB = 0xFFD9DCE6.toInt(); FOCUS = 0x22000000; FOCUS2 = 0x33000000; FOCUS_CARD = 0xFFDCEBFA.toInt()
+            RING = 0xFFE65100.toInt(); FOCUS_FILL = 0x55FF9800
         }
     }
 
@@ -205,6 +209,8 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var qualText: TextView
     private lateinit var searchEt: EditText
     private lateinit var searchField: LinearLayout
+    private lateinit var editBox: LinearLayout
+    private val barFocus = ArrayList<View>()   // cac nut tren thanh tim kiem (de nhay ve "Danh Muc" khi bam LEN tu ket qua)
     private lateinit var karaokeBtn: LinearLayout
     private lateinit var karaokeLbl: TextView
     private lateinit var karaokeDot: View
@@ -283,6 +289,10 @@ class MainActivity : Activity(), IframeHost {
         buildUi()
         setContentView(root)
         hideSystemBars()
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            pop(old, false)
+            pop(new, true)
+        }
 
         CrashLog.read(this)?.let { CrashLog.showScreen(this) }
 
@@ -466,12 +476,31 @@ class MainActivity : Activity(), IframeHost {
     }
 
     private fun focusable(v: View, normal: Drawable, focused: Drawable) {
+        if (focused is GradientDrawable) {
+            // Nut dang chon: vien day + mau sang (de nhin tu xa tren TV)
+            focused.setStroke(maxOf(p(7), 4), RING)
+            val col = focused.getColor()?.defaultColor
+            if (col != null && Color.alpha(col) < 0xC0) focused.setColor(FOCUS_FILL)
+        }
         val sl = StateListDrawable()
         sl.addState(intArrayOf(android.R.attr.state_focused), focused)
         sl.addState(intArrayOf(), normal)
         v.background = sl
         v.isFocusable = true
         v.isFocusableInTouchMode = false
+    }
+
+    /** Nut vua nhan/mat focus: phong to nhe + noi len tren cac nut ben canh de vong chon khong bi che. */
+    private fun pop(v: View?, on: Boolean) {
+        if (v == null || v is EditText || v === editBox || v.width <= 0) return
+        if (on) {
+            var a = v.parent
+            var n = 0
+            while (a is ViewGroup && n < 4) { a.clipChildren = false; a.clipToPadding = false; a = a.parent; n++ }
+        }
+        val sc2 = if (on) 1f + (p(18).toFloat() / maxOf(v.width, v.height)).coerceIn(0.02f, 0.09f) else 1f
+        v.animate().cancel()
+        v.animate().scaleX(sc2).scaleY(sc2).translationZ(if (on) p(12).toFloat() else 0f).setDuration(110).start()
     }
 
     private fun lbl(text: String, size: Int, color: Int = TXT, bold: Boolean = false, lines: Int = 0): TextView {
@@ -507,6 +536,10 @@ class MainActivity : Activity(), IframeHost {
         dialogs++
         d.setOnDismissListener { dialogs-- }
         d.show()
+        d.listView?.let { lv ->
+            lv.selector = box(FOCUS_FILL, 12, maxOf(p(5), 3), RING)
+            lv.setDrawSelectorOnTop(true)
+        }
         return d
     }
 
@@ -707,13 +740,17 @@ class MainActivity : Activity(), IframeHost {
         mic.addView(micIc, FrameLayout.LayoutParams(p(30), p(30), Gravity.CENTER))
         mic.setOnClickListener { startVoice() }
         barRow.addView(mic, lin(p(68), p(68)))
+        barFocus.add(mic)
 
         searchField = LinearLayout(this)
         searchField.orientation = LinearLayout.HORIZONTAL
         searchField.gravity = Gravity.CENTER_VERTICAL
         searchField.background = box(PANEL2, 36, 3, RED)
         searchField.setPadding(p(22), 0, p(10), 0)
-        searchField.addView(IconView(this, "search", TXT), lin(p(30), p(30)))
+        editBox = LinearLayout(this)
+        editBox.orientation = LinearLayout.HORIZONTAL
+        editBox.gravity = Gravity.CENTER_VERTICAL
+        editBox.addView(IconView(this, "search", TXT), lin(p(30), p(30)))
         searchEt = EditText(this)
         searchEt.background = null
         searchEt.setTextColor(TXT)
@@ -729,17 +766,26 @@ class MainActivity : Activity(), IframeHost {
                 (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER)
             ) {
                 doTvSearch(searchEt.text.toString())
-                hideIme()
+                stopEditing(true)
                 true
             } else false
         }
-        searchEt.setOnClickListener {
-            (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(searchEt, 0)
-        }
+        searchEt.setOnClickListener { startEditing() }
         searchEt.setOnFocusChangeListener { _, f ->
-            searchField.background = if (f) box(PANEL, 36, 4, CYAN) else box(PANEL2, 36, 3, RED)
+            if (!f) stopEditing(false) // di chuyen sang nut khac -> thoat che do go chu
+            updateSearchRing()
         }
-        searchField.addView(searchEt, lin(0, -1, 1f, l = 6))
+        editBox.addView(searchEt, lin(0, -1, 1f, l = 6))
+        // Khi remote di chuyen toi day chi chon o tim kiem; bam OK them 1 lan nua moi hien ban phim
+        editBox.isFocusable = true
+        editBox.isFocusableInTouchMode = false
+        editBox.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        searchEt.isFocusable = false
+        searchEt.isFocusableInTouchMode = false
+        editBox.setOnClickListener { startEditing() }
+        editBox.setOnFocusChangeListener { _, _ -> updateSearchRing() }
+        searchField.addView(editBox, lin(0, -1, 1f))
+        barFocus.add(editBox)
 
         // Nut XOA (ben trai nut TIM): xoa het chu trong o tim kiem
         val clearBtn = lbl("XOÁ", 24, TXT, true)
@@ -748,10 +794,10 @@ class MainActivity : Activity(), IframeHost {
         focusable(clearBtn, box(0x55FF1744, 26, 2, RED), box(RED, 26, 3, CYAN))
         clearBtn.setOnClickListener {
             searchEt.setText("")
-            searchEt.requestFocus()
-            (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(searchEt, 0)
+            startEditing()
         }
         searchField.addView(clearBtn, lin(-2, p(52), l = 8))
+        barFocus.add(clearBtn)
 
         // Nut TIM
         val goBtn = lbl("TÌM", 24, TXT, true)
@@ -760,9 +806,10 @@ class MainActivity : Activity(), IframeHost {
         focusable(goBtn, box(BTN, 26, 2, BTN_BORDER), box(FOCUS2, 26, 3, CYAN))
         goBtn.setOnClickListener {
             doTvSearch(searchEt.text.toString())
-            hideIme()
+            stopEditing(false)
         }
         searchField.addView(goBtn, lin(-2, p(52), l = 8))
+        barFocus.add(goBtn)
 
         // Nut Danh Muc (mo danh sach the loai)
         val catBtn = LinearLayout(this)
@@ -776,6 +823,7 @@ class MainActivity : Activity(), IframeHost {
         catBtnView = catBtn
         catBtn.setOnClickListener { showCatMenu() }
         searchField.addView(catBtn, lin(-2, p(52), l = 8))
+        barFocus.add(catBtn)
         barRow.addView(searchField, lin(0, p(68), 1f, l = 14))
 
         // Nut bat/tat che do karaoke (dung chung voi remote dien thoai)
@@ -783,6 +831,7 @@ class MainActivity : Activity(), IframeHost {
         karaokeBtn.orientation = LinearLayout.HORIZONTAL
         karaokeBtn.gravity = Gravity.CENTER
         karaokeBtn.setPadding(p(22), 0, p(22), 0)
+        karaokeBtn.isFocusable = true
         karaokeDot = View(this)
         karaokeLbl = lbl("Karaoke", 24, TXT, true, 1)
         karaokeBtn.addView(karaokeDot, lin(p(14), p(14), r = 10))
@@ -790,6 +839,7 @@ class MainActivity : Activity(), IframeHost {
         karaokeBtn.setOnClickListener { toggleKaraokeFromTv() }
         renderKaraokeBtn(false)
         barRow.addView(karaokeBtn, lin(-2, p(68), l = 14))
+        barFocus.add(karaokeBtn)
         col.addView(barRow, lin(-1, p(68)))
 
         val mid = LinearLayout(this)
@@ -1935,6 +1985,34 @@ class MainActivity : Activity(), IframeHost {
 
     // ------------------------------------------------------------------ voice / ime
 
+    private fun updateSearchRing() {
+        val f = editBox.hasFocus() || searchEt.hasFocus()
+        searchField.background = if (f) box(PANEL, 36, maxOf(p(7), 4), RING) else box(PANEL2, 36, 3, RED)
+    }
+
+    /** OK tren o tim kiem: bat che do go chu + hien ban phim. */
+    private fun startEditing() {
+        searchEt.isFocusable = true
+        searchEt.isFocusableInTouchMode = true
+        editBox.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        searchEt.requestFocus()
+        searchEt.setSelection(searchEt.text.length)
+        searchEt.post {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(searchEt, 0)
+        }
+    }
+
+    /** Dong ban phim, tra o tim kiem ve trang thai "chi chon" (remote di chuyen sang nut khac duoc ngay). */
+    private fun stopEditing(refocus: Boolean) {
+        hideIme()
+        val had = searchEt.hasFocus()
+        searchEt.isFocusable = false
+        searchEt.isFocusableInTouchMode = false
+        editBox.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        if (refocus || had) editBox.requestFocus()
+        updateSearchRing()
+    }
+
     private fun hideIme() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
             ?.hideSoftInputFromWindow(searchEt.windowToken, 0)
@@ -2174,7 +2252,7 @@ class MainActivity : Activity(), IframeHost {
         et.inputType = InputType.TYPE_CLASS_TEXT
         et.background = box(PANEL2, 18, 2, BORDER)
         et.setPadding(p(18), p(10), p(18), p(10))
-        et.setOnFocusChangeListener { _, f -> et.background = if (f) box(PANEL2, 18, 3, CYAN) else box(PANEL2, 18, 2, BORDER) }
+        et.setOnFocusChangeListener { _, f -> et.background = if (f) box(PANEL2, 18, maxOf(p(6), 4), RING) else box(PANEL2, 18, 2, BORDER) }
         et.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
             override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
@@ -2679,7 +2757,7 @@ class MainActivity : Activity(), IframeHost {
         rescanLocal()
     }
 
-    private fun showSettings() {
+    private fun showSettings(sel: Int = 0) {
         val c = core ?: return
         val s = c.settings
         val items = arrayOf(
@@ -2698,9 +2776,12 @@ class MainActivity : Activity(), IframeHost {
                 .setItems(items) { d, which ->
                     d.dismiss()
                     when (which) {
-                        0 -> s.backend = when (s.backend) { "AUTO" -> "EXOPLAYER"; "EXOPLAYER" -> "IFRAME"; else -> "AUTO" }
+                        0 -> {
+                            s.backend = when (s.backend) { "AUTO" -> "EXOPLAYER"; "EXOPLAYER" -> "IFRAME"; else -> "AUTO" }
+                            c.controller.applyBackendChange()
+                        }
                         1 -> c.controller.setMaxHeight(when (s.maxHeight) { 360 -> 480; 480 -> 720; 720 -> 1080; else -> 360 })
-                        2 -> s.seedAutoplay = !s.seedAutoplay
+                        2 -> { s.seedAutoplay = !s.seedAutoplay; c.controller.applySeedChange() }
                         3 -> { s.gridCols = when (s.gridCols) { 1 -> 2; 2 -> 3; 3 -> 4; else -> 1 }; applyGridCols(s.gridCols) }
                         4 -> {
                             val opts = intArrayOf(3, 5, 10, 15, 30, 60, 0)
@@ -2719,9 +2800,10 @@ class MainActivity : Activity(), IframeHost {
                         6 -> { confirmReset(); return@setItems }
                         else -> return@setItems
                     }
-                    showSettings()
+                    qualText.text = "Tối đa ${s.maxHeight}p · ${s.backend}"
+                    showSettings(which)
                 }
-        )
+        ).also { it.listView?.setSelection(sel) }
     }
 
     private fun confirmReset() {
@@ -2775,6 +2857,17 @@ class MainActivity : Activity(), IframeHost {
                     c.controller.changeVolume(if (e.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 5 else -5)
                 }
                 return true
+            }
+        }
+        if (e.action == KeyEvent.ACTION_DOWN && e.keyCode == KeyEvent.KEYCODE_DPAD_UP && !fullscreen && dialogs == 0) {
+            val f = currentFocus
+            if (f != null && (f.tag is CardTag || f === moreView)) {
+                val nx = f.focusSearch(View.FOCUS_UP)
+                if (nx != null && nx in barFocus) {
+                    lastControlAt = SystemClock.elapsedRealtime()
+                    catBtnView.requestFocus()
+                    return true
+                }
             }
         }
         if (e.action == KeyEvent.ACTION_DOWN) {

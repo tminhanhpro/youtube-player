@@ -12,7 +12,7 @@ class Settings(ctx: Context) {
         set(v) { sp.edit().putString("backend", v).apply() }
 
     var maxHeight: Int
-        get() = sp.getInt("maxHeight", 720)
+        get() = sp.getInt("maxHeight", 1080)
         set(v) { sp.edit().putInt("maxHeight", v).apply() }
 
     /** ALWAYS | LAST_30S | OFF */

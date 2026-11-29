@@ -31,6 +31,7 @@ class YtChunkedDataSource(
     private var limit = C.LENGTH_UNSET.toLong()       // het du lieu can doc (khong gom), UNSET = chua biet
     private var rn = 0
     private var chunkOpen = false
+    private var shortRetries = 0
 
     override fun addTransferListener(transferListener: TransferListener) {
         listeners.add(transferListener)
@@ -89,13 +90,28 @@ class YtChunkedDataSource(
             val n = up.read(buffer, offset, length)
             if (n > 0) {
                 pos += n
+                shortRetries = 0
                 return n
             }
             if (n == C.RESULT_END_OF_INPUT) {
                 if (pos < chunkEnd) {
-                    // doan ngan hon yeu cau => het file
-                    limit = pos
-                    return C.RESULT_END_OF_INPUT
+                    if (limit == C.LENGTH_UNSET.toLong()) {
+                        // khong biet do dai file, doan ngan hon yeu cau => het file
+                        limit = pos
+                        return C.RESULT_END_OF_INPUT
+                    }
+                    // Biet do dai file ma doan bi cat ngan (mang chap chon / may chu dong som):
+                    // KHONG coi la het video (se chuyen bai sai) -> xin lai doan tu vi tri hien tai.
+                    if (pos < limit) {
+                        if (++shortRetries > 4) throw IOException("Doan du lieu bi cat ngan o byte $pos/$limit")
+                        try {
+                            up.close()
+                        } catch (e: IOException) {
+                        }
+                        chunkOpen = false
+                        openChunk()
+                        continue
+                    }
                 }
                 if (limit != C.LENGTH_UNSET.toLong() && pos >= limit) return C.RESULT_END_OF_INPUT
                 try {

@@ -168,7 +168,13 @@ class Controller(
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )
-        .build()
+        .build().also { pl ->
+            // Tat hoan toan phu de (CC) tren video
+            pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .setPreferredTextLanguage(null)
+                .build()
+        }
 
     // ---- state ----
     private val queue = ArrayList<QueueItem>()
@@ -192,6 +198,8 @@ class Controller(
     private var lastItemId: String? = null
     private var reresolved = false
     private var stallRetries = 0
+    private var resumeRetries = 0
+    private var resumeBasePos = 0L
     private var consecutiveFails = 0
     private var exoFailStreak = 0
     private var halted = false
@@ -525,10 +533,38 @@ class Controller(
         val cur = current
         if (cur != null && !usingIframe && (state == PState.PLAYING || state == PState.PAUSED)) {
             playItem(cur, player.currentPosition)
+        } else if (cur != null && !usingIframe && state == PState.RESOLVING) {
+            playItem(cur, 0L)
         } else {
             publish()
         }
         prefetchHead()
+    }
+
+    /** Doi trinh phat (AUTO/EXOPLAYER/IFRAME) trong Cai dat: ap dung ngay, phat tiep bai dang phat tu vi tri hien tai. */
+    fun applyBackendChange() {
+        prefetchedId = null
+        forceIframeItem = null
+        fallbackHint = false
+        exoFailStreak = 0
+        val cur = current
+        if (cur != null && (state == PState.PLAYING || state == PState.PAUSED || state == PState.RESOLVING)) {
+            val pos = if (state == PState.RESOLVING) 0L else if (usingIframe) iframePos else player.currentPosition
+            playItem(cur, pos)
+        } else {
+            publish()
+        }
+        prefetchHead()
+    }
+
+    /** Bat/tat "tu phat bai goi y": ap dung ngay. */
+    fun applySeedChange() {
+        if (!settings.seedAutoplay) {
+            seedPool.clear()
+        } else if (state == PState.IDLE && queue.isEmpty() && !halted) {
+            startNext()
+        }
+        publish()
     }
 
     /** Neu he thong co am luong co dinh (mot so TV box HDMI) thi chinh am luong trong app; con lai de player 100% va dung am luong he thong. */
@@ -824,6 +860,8 @@ class Controller(
             lastItemId = item.itemId
             reresolved = false
             stallRetries = 0
+            resumeRetries = 0
+            resumeBasePos = 0L
         }
         lastPos = -1
         publish()
@@ -924,9 +962,34 @@ class Controller(
         publish()
     }
 
+    /**
+     * Dang phat giua chung ma loi/dung/bi cat: lay lai link va PHAT TIEP tu vi tri hien tai thay vi nhay sang bai khac.
+     * Moi lan phat duoc >90 giay thi duoc tinh lai so lan thu, nen video dai nhieu gio van phat het.
+     */
+    private fun tryResume(item: QueueItem, pos: Long): Boolean {
+        if (pos - resumeBasePos > 90_000) resumeRetries = 0
+        if (resumeRetries >= 8) return false
+        resumeRetries++
+        resumeBasePos = pos
+        Resolver.invalidate(item.videoId)
+        playItem(item, pos)
+        return true
+    }
+
     private fun trackEnded() {
         consecutiveFails = 0
         val cur = current
+        if (cur != null) {
+            // Bao "het video" nhung chua toi cuoi (mang cat ngang...) -> phat tiep, khong chuyen bai
+            val pos = if (usingIframe) iframePos else player.currentPosition
+            val expected = when {
+                cur.videoId.startsWith("local:") -> if (usingIframe) 0L else player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+                cur.durationSec > 0 -> cur.durationSec * 1000L
+                usingIframe -> iframeDur
+                else -> player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+            }
+            if (expected > 0 && expected != Long.MAX_VALUE && pos > 0 && pos < expected - 10_000 && tryResume(cur, pos)) return
+        }
         if (cur != null) {
             when (repeatMode.value) {
                 1 -> {
@@ -969,6 +1032,7 @@ class Controller(
             startExo(item, if (pos > 5000) pos else 0L)
             return
         }
+        if (pos > 5000 && tryResume(item, pos)) return
         if (!reresolved) {
             reresolved = true
             Resolver.invalidate(item.videoId)
@@ -1101,13 +1165,7 @@ class Controller(
                 lastPosChangeAt = now
             } else if (now - lastPosChangeAt > 15_000 && isOnline()) {
                 lastPosChangeAt = now
-                if (stallRetries < 2) {
-                    stallRetries++
-                    Resolver.invalidate(item.videoId)
-                    playItem(item, pos)
-                } else {
-                    failCurrent(item, "PLAYBACK_FAILED")
-                }
+                if (!tryResume(item, pos)) failCurrent(item, "PLAYBACK_FAILED")
                 return
             }
             // prefetch the next item at 70%

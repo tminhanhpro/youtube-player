@@ -17,20 +17,23 @@ function onYouTubeIframeAPIReady() {
   yt = new YT.Player('p', {
     width: '100%', height: '100%',
     playerVars: { autoplay: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1,
-                  iv_load_policy: 3, disablekb: 1, fs: 0, origin: 'https://www.youtube.com' },
+                  iv_load_policy: 3, cc_load_policy: 0, disablekb: 1, fs: 0, origin: 'https://www.youtube.com' },
     events: {
       onReady: function () {
         ready = true;
+        noCc();
         if (pend) { var a = pend; pend = null; kLoad(a[0], a[1], a[2]); }
       },
       onStateChange: function (e) {
         if (e.data === 0) KBridge.ended(key);
-        if (e.data === 1) KBridge.state(key, 'playing');
+        if (e.data === 1) { noCc(); KBridge.state(key, 'playing'); }
       },
       onError: function (e) { KBridge.error(key, e.data); }
     }
   });
 }
+
+function noCc() { try { yt.unloadModule('captions'); yt.unloadModule('cc'); } catch (e) {} }
 
 function kLoad(id, k, s) {
   key = k;

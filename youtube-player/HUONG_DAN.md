@@ -63,3 +63,12 @@ Lệnh từ điện thoại (thêm bài, âm lượng, thả tim, tin nhắn…)
 - Danh sách bài tự phát khi hàng đợi trống: `app/src/main/assets/seed.json`.
 - Thể loại tự tạo lưu trong SharedPreferences (`cats`).
 - Khoá ký APK `karaoke.jks` (mật khẩu `karaoke123`) chỉ dùng cho cài nội bộ.
+
+## Cập nhật điều khiển bằng remote
+- **Vị trí đang chọn rất nổi bật**: viền vàng dày + nền sáng + nút phóng to nhẹ nổi lên (cả trong hộp thoại Cài đặt).
+- **Từ kết quả bấm LÊN** → luôn dừng ở nút **Danh Mục** trước (rồi mới sang ô tìm kiếm, TÌM, XOÁ, micro, Karaoke bằng phím trái/phải).
+- **Ô tìm kiếm**: remote đi tới chỉ *chọn* ô; bấm **OK thêm 1 lần** mới hiện bàn phím. Gõ xong bấm Tìm/Enter trên bàn phím (hoặc BACK) là thoát gõ, remote di chuyển bình thường.
+- **Video dài phát hết mới chuyển bài**: nếu mạng cắt ngang hoặc báo hết sớm, app tự lấy lại link và phát tiếp đúng chỗ đang dở (chỉ bấm nút "Bài tiếp" mới chuyển bài).
+- **Không hiện phụ đề** (cả trình phát ExoPlayer lẫn IFRAME).
+- **Chất lượng phát mặc định 1080p** (đổi được trong Cài đặt: 360/480/720/1080).
+- **Đổi Cài đặt có hiệu lực ngay**: đổi trình phát / độ phân giải → bài đang phát tự tải lại và phát tiếp từ vị trí hiện tại; bật/tắt tự phát gợi ý, số bài mỗi hàng, tự phóng lớn cũng áp dụng liền (không cần thoát app).
