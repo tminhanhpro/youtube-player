@@ -492,7 +492,7 @@ class MainActivity : Activity(), IframeHost {
 
     /** Nut vua nhan/mat focus: phong to nhe (chi scale, khong doi do cao/clip de khong anh huong cach ve man hinh). */
     private fun pop(v: View?, on: Boolean) {
-        if (v == null || v is EditText || v === editBox || v.width <= 0) return
+        if (v == null || v is EditText || v === editBox || v.tag is CardTag || v.width <= 0) return // the bai hat nam sat mep khung cuon: phong to se bi cat vien
         val sc2 = if (on) 1f + (p(18).toFloat() / maxOf(v.width, v.height)).coerceIn(0.02f, 0.06f) else 1f
         v.animate().cancel()
         v.animate().scaleX(sc2).scaleY(sc2).setDuration(110).start()

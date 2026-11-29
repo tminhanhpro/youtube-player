@@ -1,12 +1,7 @@
 name: Build APK
 
-# Tự build APK mỗi khi đẩy code lên nhánh main/master (hoặc bấm tay: Actions -> Build APK -> Run workflow)
+# Chỉ build khi bấm tay: Actions -> Build APK -> Run workflow (không tự build khi đẩy code)
 on:
-  push:
-    branches: [main, master]
-    paths-ignore:
-      - '**/version.txt'
-      - '**/*.md'
   workflow_dispatch:
 
 permissions:
