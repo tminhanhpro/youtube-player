@@ -46,6 +46,7 @@ interface IframeHost {
     fun resume()
     fun seek(ms: Long)
     fun setVolume(v: Int)
+    fun setSubs(off: Boolean)
     fun stop()
 }
 
@@ -169,9 +170,9 @@ class Controller(
                 .build()
         )
         .build().also { pl ->
-            // Tat hoan toan phu de (CC) tren video
+            // Phu de (CC) theo Cai dat (mac dinh tat han)
             pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, settings.subsOff)
                 .setPreferredTextLanguage(null)
                 .build()
         }
@@ -557,6 +558,20 @@ class Controller(
         prefetchHead()
     }
 
+    /** Bat/tat phu de trong Cai dat: ap dung ngay cho ca ExoPlayer lan IFRAME. */
+    fun applySubsChange() {
+        val off = settings.subsOff
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, off)
+            .setPreferredTextLanguage(null)
+            .build()
+        iframeHost?.setSubs(off)
+    }
+
+    /** Bai se phat tiep theo (dau hang doi, hoac bai goi y tu dong neu hang doi trong) - dung cho dai chu chay. */
+    fun peekNextItem(): QueueItem? =
+        queue.firstOrNull() ?: if (settings.seedAutoplay) seedPool.firstOrNull() else null
+
     /** Bat/tat "tu phat bai goi y": ap dung ngay. */
     fun applySeedChange() {
         if (!settings.seedAutoplay) {
@@ -682,6 +697,7 @@ class Controller(
 
     fun attachIframeHost(h: IframeHost?) {
         iframeHost = h
+        h?.setSubs(settings.subsOff)
         val cur = current
         if (h != null && usingIframe && cur != null && state == PState.RESOLVING) {
             h.load(cur.videoId, cur.itemId, 0)

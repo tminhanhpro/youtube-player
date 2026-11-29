@@ -70,10 +70,16 @@ Lệnh từ điện thoại (thêm bài, âm lượng, thả tim, tin nhắn…)
 - **Từ kết quả bấm LÊN** → luôn dừng ở nút **Danh Mục** trước (rồi mới sang ô tìm kiếm, TÌM, XOÁ, micro, Karaoke bằng phím trái/phải).
 - **Ô tìm kiếm**: remote đi tới chỉ *chọn* ô; bấm **OK thêm 1 lần** mới hiện bàn phím. Gõ xong bấm Tìm/Enter trên bàn phím (hoặc BACK) là thoát gõ, remote di chuyển bình thường.
 - **Video dài phát hết mới chuyển bài**: nếu mạng cắt ngang hoặc báo hết sớm, app tự lấy lại link và phát tiếp đúng chỗ đang dở (chỉ bấm nút "Bài tiếp" mới chuyển bài).
-- **Không hiện phụ đề** (cả trình phát ExoPlayer lẫn IFRAME).
+- **Phụ đề (CC) tắt hẳn khi phát** (cả ExoPlayer lẫn IFRAME). Có mục riêng trong *Cài đặt → Phụ đề (CC): TẮT/BẬT* (mặc định TẮT), đổi có hiệu lực ngay.
 - **Chất lượng phát mặc định 1080p** (đổi được trong Cài đặt: 360/480/720/1080).
 - **Đổi Cài đặt có hiệu lực ngay**: đổi trình phát / độ phân giải → bài đang phát tự tải lại và phát tiếp từ vị trí hiện tại; bật/tắt tự phát gợi ý, số bài mỗi hàng, tự phóng lớn cũng áp dụng liền (không cần thoát app).
 
 ## Kênh yêu thích
 - Giữ **OK** (hoặc MENU) trên một bài → **⭐ Thêm kênh vào Yêu thích** (hoặc **💔 Bỏ kênh khỏi Yêu thích**).
 - Bấm nút ❤ Yêu thích: các kênh đã lưu hiện thành các nút 📺 ở đầu trang. **OK** = xem toàn bộ video của kênh, **giữ OK** = bỏ kênh.
+
+## Báo bài tiếp theo
+Còn khoảng 20 giây là hết bài (và có bài kế tiếp: đầu hàng đợi, hoặc bài gợi ý tự phát khi hàng đợi trống), đầu màn hình hiện dải chữ chạy “♪ Bài tiếp theo: tên bài · kênh”, tự ẩn khi sang bài mới. Hiện cả khi video đang phóng lớn.
+
+## Thanh tua bằng remote
+Thanh tiến trình ở khung ĐANG PHÁT giờ là thanh trượt chọn được bằng remote, giống thanh âm lượng: di chuyển tới thanh, bấm **Trái/Phải** để tua 10 giây; **giữ phím** thì tua nhanh dần (30 giây, rồi 60 giây mỗi bước). Cảm ứng cũng kéo được.

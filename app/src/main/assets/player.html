@@ -11,17 +11,17 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hid
 <body>
 <div id="p"></div>
 <script>
-var yt = null, ready = false, pend = null, key = '', vol = 100, timer = null;
+var yt = null, ready = false, pend = null, key = '', vol = 100, timer = null, subsOff = true, ccTimer = null;
 
 function onYouTubeIframeAPIReady() {
   yt = new YT.Player('p', {
     width: '100%', height: '100%',
     playerVars: { autoplay: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1,
-                  iv_load_policy: 3, cc_load_policy: 0, disablekb: 1, fs: 0, origin: 'https://www.youtube.com' },
+                  iv_load_policy: 3, cc_load_policy: 0, cc_lang_pref: 'xx', hl: 'vi', disablekb: 1, fs: 0, origin: 'https://www.youtube.com' },
     events: {
       onReady: function () {
         ready = true;
-        noCc();
+        kSubs(subsOff);
         if (pend) { var a = pend; pend = null; kLoad(a[0], a[1], a[2]); }
       },
       onStateChange: function (e) {
@@ -33,13 +33,32 @@ function onYouTubeIframeAPIReady() {
   });
 }
 
-function noCc() { try { yt.unloadModule('captions'); yt.unloadModule('cc'); } catch (e) {} }
+function noCc() {
+  if (!subsOff || !yt) return;
+  try { yt.setOption('captions', 'track', {}); } catch (e) {}
+  try { yt.setOption('cc', 'track', {}); } catch (e) {}
+  try { yt.unloadModule('captions'); } catch (e) {}
+  try { yt.unloadModule('cc'); } catch (e) {}
+}
+// Tat han phu de: goi lai lien tuc (YouTube hay tu bat lai CC khi doi bai / mo video moi)
+function kSubs(off) {
+  subsOff = !!off;
+  if (subsOff) {
+    noCc();
+    if (!ccTimer) ccTimer = setInterval(noCc, 1000);
+  } else {
+    if (ccTimer) { clearInterval(ccTimer); ccTimer = null; }
+    try { yt.loadModule('captions'); } catch (e) {}
+  }
+}
+kSubs(true);
 
 function kLoad(id, k, s) {
   key = k;
   if (!ready) { pend = [id, k, s]; return; }
   yt.loadVideoById({ videoId: id, startSeconds: s || 0 });
   yt.setVolume(vol);
+  noCc();
   if (!timer) {
     timer = setInterval(function () {
       try { KBridge.pos(key, yt.getCurrentTime() * 1000, yt.getDuration() * 1000); } catch (e) {}

@@ -67,6 +67,11 @@ class Settings(ctx: Context) {
         get() = sp.getBoolean("darkUi", true)
         set(v) { sp.edit().putBoolean("darkUi", v).apply() }
 
+    /** true = tat han phu de (CC) khi phat video (mac dinh TAT phu de) */
+    var subsOff: Boolean
+        get() = sp.getBoolean("subsOff", true)
+        set(v) { sp.edit().putBoolean("subsOff", v).apply() }
+
     var token: String
         get() {
             val t = sp.getString("token", null)

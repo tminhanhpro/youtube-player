@@ -164,6 +164,10 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var fsBtn: View
     private lateinit var react: ReactionView
     private lateinit var msgView: MessageView
+    private lateinit var nextBar: FrameLayout
+    private lateinit var nextTv: TextView
+    private var nextAnim: android.animation.ValueAnimator? = null
+    private var nextShownText = ""
     private lateinit var volBox: LinearLayout
     private lateinit var volText: TextView
     private lateinit var volBar: android.widget.ProgressBar
@@ -220,7 +224,7 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var subTv: TextView
     private lateinit var timeL: TextView
     private lateinit var timeR: TextView
-    private lateinit var bar: BarView
+    private lateinit var bar: SliderView
     private lateinit var playIcon: IconView
     private lateinit var queueBox: LinearLayout
     private lateinit var queueCount: TextView
@@ -346,6 +350,7 @@ class MainActivity : Activity(), IframeHost {
     }
 
     override fun onDestroy() {
+        nextAnim?.cancel()
         detachCore()
         scope.cancel()
         try {
@@ -572,6 +577,16 @@ class MainActivity : Activity(), IframeHost {
         root.addView(react, FrameLayout.LayoutParams(-1, -1))
         msgView = MessageView(this)
         root.addView(msgView, FrameLayout.LayoutParams(-1, -1))
+        // Dai chu chay o dau man hinh: bao ten bai tiep theo khi gan het bai
+        nextBar = FrameLayout(this)
+        nextBar.setBackgroundColor(0xCC000000.toInt())
+        nextBar.visibility = View.GONE
+        nextBar.isFocusable = false
+        nextTv = lbl("", 30, Color.WHITE, true, 1)
+        nextTv.gravity = Gravity.CENTER_VERTICAL
+        nextTv.isFocusable = false
+        nextBar.addView(nextTv, FrameLayout.LayoutParams(-2, -1))
+        root.addView(nextBar, FrameLayout.LayoutParams(-1, p(60), Gravity.TOP))
 
         volBox = LinearLayout(this)
         volBox.orientation = LinearLayout.VERTICAL
@@ -984,10 +999,27 @@ class MainActivity : Activity(), IframeHost {
         prog.gravity = Gravity.CENTER_VERTICAL
         timeL = lbl("00:00", 19, MUTED)
         timeR = lbl("00:00", 19, MUTED)
-        bar = BarView(this)
+        // Thanh tua: chon duoc bang remote TV nhu thanh am luong (Trai/Phai = tua, giu phim = tua nhanh dan)
+        bar = SliderView(this)
         bar.trackColor = BTN
+        bar.knobColor = TXT
+        focusable(bar, box(Color.TRANSPARENT, 16), box(FOCUS, 16, 3, CYAN))
+        bar.setOnKeyListener { _, k, ev ->
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (ev.action == KeyEvent.ACTION_DOWN) nudgeSeek(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, ev.repeatCount)
+                else if (ev.action == KeyEvent.ACTION_UP) flushSeek()
+                true
+            } else false
+        }
+        bar.setOnTouchListener { v, ev ->
+            if (ev.action == MotionEvent.ACTION_DOWN || ev.action == MotionEvent.ACTION_MOVE || ev.action == MotionEvent.ACTION_UP) {
+                val dur = core?.controller?.progress()?.get(1) ?: 0L
+                if (dur > 0) seekPreview((ev.x / v.width.coerceAtLeast(1)).coerceIn(0f, 1f) * dur, ev.action == MotionEvent.ACTION_UP)
+                true
+            } else false
+        }
         prog.addView(timeL, lin(-2, -2))
-        prog.addView(bar, lin(0, p(8), 1f, l = 12, r = 12))
+        prog.addView(bar, lin(0, p(48), 1f, l = 12, r = 12))
         prog.addView(timeR, lin(-2, -2))
         now.addView(prog, lin(-1, -2, t = 12))
 
@@ -1919,11 +1951,87 @@ class MainActivity : Activity(), IframeHost {
         qualText.text = "Tối đa ${c.settings.maxHeight}p · ${c.settings.backend}"
 
         val pg = c.controller.progress()
-        timeL.text = mmss(pg[0])
+        val previewing = seekPrevMs >= 0 && SystemClock.elapsedRealtime() - seekPrevAt < 1500L
+        val shown = if (previewing) seekPrevMs else pg[0]
+        timeL.text = mmss(shown)
         timeR.text = mmss(pg[1])
-        bar.frac = if (pg[1] > 0) pg[0].toFloat() / pg[1] else 0f
+        bar.frac = if (pg[1] > 0) shown.toFloat() / pg[1] else 0f
         volSlider.frac = c.controller.currentVolume() / 100f
+        updateNextBanner(c, pg)
+    }
 
+    // ---- tua bang thanh truot (remote TV / cam ung) ----
+    private var seekPrevMs = -1L
+    private var seekPrevAt = 0L
+    private var seekSentAt = 0L
+
+    /** Trai/Phai tren thanh tua: 10s, giu phim lau hon tua 30s roi 60s moi lan. */
+    private fun nudgeSeek(dir: Int, repeat: Int) {
+        val c = core ?: return
+        val pg = c.controller.progress()
+        if (pg[1] <= 0) return
+        val now = SystemClock.elapsedRealtime()
+        val base = if (seekPrevMs >= 0 && now - seekPrevAt < 1500L) seekPrevMs else pg[0]
+        val step = when { repeat >= 12 -> 60_000L; repeat >= 5 -> 30_000L; else -> 10_000L }
+        seekPreview((base + dir * step).toFloat(), false)
+    }
+
+    private fun seekPreview(targetMs: Float, last: Boolean) {
+        val c = core ?: return
+        val dur = c.controller.progress()[1]
+        if (dur <= 0) return
+        val t = targetMs.toLong().coerceIn(0L, maxOf(0L, dur - 1500L))
+        val now = SystemClock.elapsedRealtime()
+        seekPrevMs = t
+        seekPrevAt = now
+        bar.frac = t.toFloat() / dur
+        timeL.text = mmss(t)
+        // Giu phim: chi gui lenh tua that moi 250ms de player khong bi don; nha phim thi gui chot
+        if (last || now - seekSentAt >= 250L) {
+            seekSentAt = now
+            c.controller.seekTo(t, 0L)
+        }
+    }
+
+    private fun flushSeek() {
+        if (seekPrevMs >= 0) {
+            seekSentAt = SystemClock.elapsedRealtime()
+            core?.controller?.seekTo(seekPrevMs, 0L)
+        }
+    }
+
+    /** Con <= 20 giay la het bai (va co bai ke tiep trong hang doi): hien chu chay "Bai tiep theo: ...". */
+    private fun updateNextBanner(c: Core, pg: LongArray) {
+        val st = lastUi.state
+        val remain = pg[1] - pg[0]
+        val next = c.controller.peekNextItem()
+        val show = (st == PState.PLAYING || st == PState.PAUSED) && next != null &&
+            pg[1] > 40_000L && remain in 1L..20_000L
+        if (!show) {
+            if (nextBar.visibility != View.GONE) {
+                nextAnim?.cancel(); nextAnim = null
+                nextBar.visibility = View.GONE
+                nextShownText = ""
+            }
+            return
+        }
+        val text = "♪  Bài tiếp theo: ${next!!.title}" + (if (next.channel.isNotBlank()) "  ·  ${next.channel}" else "")
+        if (text == nextShownText && nextBar.visibility == View.VISIBLE) return
+        nextShownText = text
+        nextTv.text = text
+        val tw = nextTv.paint.measureText(text) + p(60)
+        nextTv.layoutParams = FrameLayout.LayoutParams(tw.toInt(), -1)
+        nextBar.visibility = View.VISIBLE
+        nextAnim?.cancel()
+        val sw = (if (root.width > 0) root.width else p(1920)).toFloat()
+        val dist = sw + tw
+        nextAnim = android.animation.ValueAnimator.ofFloat(sw, -tw).apply {
+            duration = (dist / p(170) * 1000f).toLong().coerceAtLeast(4000L) // ~170 "dp-chuan"/giay
+            interpolator = android.view.animation.LinearInterpolator()
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { nextTv.translationX = it.animatedValue as Float }
+            start()
+        }
     }
 
     /**
@@ -2823,6 +2931,7 @@ class MainActivity : Activity(), IframeHost {
             "Tự phát bài gợi ý khi hàng đợi trống: ${if (s.seedAutoplay) "BẬT" else "TẮT"}",
             "Số bài mỗi hàng kết quả: ${s.gridCols}",
             "Tự phóng lớn video sau: ${if (s.fullscreenSec == 0) "TẮT" else "${s.fullscreenSec} giây"}",
+            "Phụ đề (CC): ${if (s.subsOff) "TẮT" else "BẬT"}",
             "Khôi phục 5 thể loại mặc định",
             "Đặt lại ghép nối (ngắt mọi điện thoại)",
             "Xong"
@@ -2846,7 +2955,8 @@ class MainActivity : Activity(), IframeHost {
                             s.fullscreenSec = opts[(cur + 1) % opts.size]
                             lastControlAt = SystemClock.elapsedRealtime()
                         }
-                        5 -> {
+                        5 -> { s.subsOff = !s.subsOff; c.controller.applySubsChange() }
+                        6 -> {
                             val have = cats.map { it.name }
                             Cats.defaults().filter { it.name !in have }.reversed().forEach { cats.add(0, it) }
                             Cats.save(c.settings.sp, cats)
@@ -2854,7 +2964,7 @@ class MainActivity : Activity(), IframeHost {
                             renderCats()
                             toast("Đã khôi phục các thể loại mặc định")
                         }
-                        6 -> { confirmReset(); return@setItems }
+                        7 -> { confirmReset(); return@setItems }
                         else -> return@setItems
                     }
                     qualText.text = "Tối đa ${s.maxHeight}p · ${s.backend}"
@@ -2999,6 +3109,7 @@ class MainActivity : Activity(), IframeHost {
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     pageReady = true
+                    view.evaluateJavascript("kSubs($subsOffWanted)", null)
                     pendingJs?.let { view.evaluateJavascript(it, null) }
                     pendingJs = null
                 }
@@ -3040,6 +3151,11 @@ class MainActivity : Activity(), IframeHost {
     override fun resume() = js("kPlay()")
     override fun seek(ms: Long) = js("kSeek(${ms / 1000})")
     override fun setVolume(v: Int) = js("kVol($v)")
+    private var subsOffWanted = true
+    override fun setSubs(off: Boolean) {
+        subsOffWanted = off
+        if (pageReady) web?.evaluateJavascript("kSubs($off)", null)
+    }
     override fun stop() {
         if (pageReady) web?.evaluateJavascript("kStop()", null)
         web?.visibility = View.GONE
