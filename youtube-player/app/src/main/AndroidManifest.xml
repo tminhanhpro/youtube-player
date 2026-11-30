@@ -15,6 +15,7 @@
     <application
         android:name=".KaraokeApp"
         android:allowBackup="false"
+        android:hasFragileUserData="true"
         android:banner="@drawable/banner_yt"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

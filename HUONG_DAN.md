@@ -100,3 +100,9 @@ Thanh tiến trình ở khung ĐANG PHÁT giờ là thanh trượt chọn đư�
 ### Xác nhận (hộp lớn màu đỏ giữa màn hình)
 - **Phát một danh sách đã lưu** sẽ thay hàng đợi hiện tại: nếu hàng đợi (gồm bài đang phát) chưa được lưu thành danh sách nào thì app hỏi lại; chọn “PHÁT & THAY” để tiếp tục hoặc “GIỮ LẠI” rồi bấm “Lưu” trước. Hàng đợi trống hoặc đã được lưu thì phát luôn, không hỏi.
 - **Bỏ tim ở bất kỳ đâu** (nút ❤ ở khung đang phát, nút ❤ trong hàng đợi, menu video/kênh/playlist khi tìm kiếm) cũng hiện hộp xác nhận “BỎ YÊU THÍCH”. Thêm tim thì vẫn thêm ngay.
+
+### Backup / Khôi phục Yêu thích
+- Ở **dưới trang Yêu thích** có 2 nút: **💾 Backup** và **♻ Khôi phục**, kèm dòng cho biết backup gần nhất (ngày giờ và số danh sách phát / video / kênh).
+- **Backup** lưu cả 3 tab (Danh Sách Phát, Video, Kênh) vào bộ nhớ riêng của app. Nếu đã có backup, app hỏi xác nhận trước khi ghi đè (và cảnh báo riêng khi Yêu thích đang trống, tránh ghi đè mất bản tốt).
+- **Khôi phục** đưa cả 3 tab về đúng như lúc backup (có hộp xác nhận đỏ, vì nội dung hiện tại sẽ bị thay). Dùng được cả khi lỡ xoá trắng cả 3 tab.
+- **Cài đè bản mới (update)** giữ nguyên Yêu thích và cả bản backup, vì app giữ cùng mã ứng dụng + khoá ký `karaoke.jks`. Chỉ **gỡ app rồi cài lại** mới mất dữ liệu; từ Android 11, app đã bật cờ để hệ thống hỏi “giữ dữ liệu ứng dụng” khi gỡ.

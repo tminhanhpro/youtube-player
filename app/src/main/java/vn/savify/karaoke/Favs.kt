@@ -1,5 +1,6 @@
 package vn.savify.karaoke
 
+import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
@@ -123,5 +124,45 @@ object PlaylistLink {
         if (BARE.matches(s)) return s
         if (!s.contains("youtu") || !s.contains("list=")) return null
         return LIST.find(s)?.groupValues?.get(1)?.takeIf { it.length >= 10 }
+    }
+}
+
+data class FavBackupInfo(val ts: Long, val pls: Int, val vids: Int, val chs: Int)
+
+/**
+ * Backup/khoi phuc Yeu thich (ca 3 tab: danh sach phat "favpl", video "favs", kenh "favch").
+ * Ban backup nam trong file rieng "favbackup" cua app (khong bi anh huong khi xoa/sua Yeu thich) va con nguyen
+ * khi cai de len ban moi (cung applicationId + chu ky).
+ */
+object FavBackup {
+    private const val FILE = "favbackup"
+
+    private fun cnt(s: String?): Int = try { JSONArray(s ?: "[]").length() } catch (e: Exception) { 0 }
+
+    fun info(ctx: Context): FavBackupInfo? {
+        val b = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val ts = b.getLong("ts", 0L)
+        if (ts == 0L) return null
+        return FavBackupInfo(ts, cnt(b.getString("favpl", null)), cnt(b.getString("favs", null)), cnt(b.getString("favch", null)))
+    }
+
+    fun save(ctx: Context, sp: SharedPreferences): FavBackupInfo? {
+        val ok = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString("favpl", sp.getString("favpl", null) ?: "[]")
+            .putString("favs", sp.getString("favs", null) ?: "[]")
+            .putString("favch", sp.getString("favch", null) ?: "[]")
+            .putLong("ts", System.currentTimeMillis())
+            .commit()
+        return if (ok) info(ctx) else null
+    }
+
+    fun restore(ctx: Context, sp: SharedPreferences): Boolean {
+        val b = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        if (b.getLong("ts", 0L) == 0L) return false
+        return sp.edit()
+            .putString("favpl", b.getString("favpl", null) ?: "[]")
+            .putString("favs", b.getString("favs", null) ?: "[]")
+            .putString("favch", b.getString("favch", null) ?: "[]")
+            .commit()
     }
 }

@@ -259,6 +259,8 @@ class MainActivity : Activity(), IframeHost {
     private val favs = ArrayList<SearchHit>()
     private val favChannels = ArrayList<FavChannel>()
     private var favMode = false
+    private lateinit var favFooter: View
+    private lateinit var backupInfoTv: TextView
     private val favPls = ArrayList<FavPlaylist>()
     private var favTab = 0 // 0 = Danh Sach Phat, 1 = Video, 2 = Kenh
     private var favSearchQuery = ""
@@ -877,6 +879,26 @@ class MainActivity : Activity(), IframeHost {
         gridBox.setPadding(p(4), p(6), p(4), p(20))
         sv.addView(gridBox, FrameLayout.LayoutParams(-1, -2))
         gcol.addView(sv, lin(-1, 0, 1f))
+        // Chan trang Yeu thich: Backup | Khoi phuc (chi hien khi dang o trang Yeu thich)
+        val ff = LinearLayout(this)
+        ff.orientation = LinearLayout.VERTICAL
+        backupInfoTv = lbl("", 18, MUTED, false, 1)
+        ff.addView(backupInfoTv, lin(-1, -2, l = 8, b = 6))
+        val ffRow = LinearLayout(this)
+        ffRow.orientation = LinearLayout.HORIZONTAL
+        fun ffBtn(text: String, act: () -> Unit): TextView {
+            val b = lbl(text, 24, TXT, true, 1)
+            b.gravity = Gravity.CENTER
+            focusable(b, box(PANEL, 20, 2, BORDER), box(FOCUS_CARD, 20, 4, CYAN))
+            b.setOnClickListener { act() }
+            return b
+        }
+        ffRow.addView(ffBtn("💾  Backup") { doFavBackup() }, lin(0, p(60), 1f, r = 12))
+        ffRow.addView(ffBtn("♻  Khôi phục") { doFavRestore() }, lin(0, p(60), 1f))
+        ff.addView(ffRow, lin(-1, -2))
+        ff.visibility = View.GONE
+        favFooter = ff
+        gcol.addView(ff, lin(-1, -2, t = 6, b = 6))
         mid.addView(gcol, lin(0, -1, 1f))
         mid.addView(buildQueue(), lin(p(QUEUE_W), -1, l = 16))
         return col
@@ -1695,6 +1717,8 @@ class MainActivity : Activity(), IframeHost {
         val c = core ?: return
         searchJob?.cancel()
         favMode = true
+        favFooter.visibility = View.VISIBLE
+        updateBackupInfo()
         favSearchQuery = c.controller.search.value.query
         selCat = -1
         renderCats()
@@ -1705,10 +1729,67 @@ class MainActivity : Activity(), IframeHost {
     private fun leaveFavMode() {
         if (!favMode) return
         favMode = false
+        favFooter.visibility = View.GONE
         updateFavBtn()
         shownQuery = ""; shownCount = 0; shownFirst = null
         gridBox.removeAllViews()
         cardViews.clear()
+    }
+
+    private fun fmtBackup(i: FavBackupInfo): String =
+        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(i.ts)) +
+            " · ${i.pls} danh sách phát · ${i.vids} video · ${i.chs} kênh"
+
+    private fun updateBackupInfo() {
+        val i = FavBackup.info(this)
+        backupInfoTv.text = if (i == null) "Chưa có bản backup nào" else "Backup gần nhất: ${fmtBackup(i)}"
+    }
+
+    /** Backup toan bo 3 tab Yeu thich. Neu da co backup thi hoi truoc khi ghi de (de khong mat ban cu). */
+    private fun doFavBackup() {
+        val c = core ?: return
+        val old = FavBackup.info(this)
+        val now = "${favPls.size} danh sách phát · ${favs.size} video · ${favChannels.size} kênh"
+        val empty = favPls.isEmpty() && favs.isEmpty() && favChannels.isEmpty()
+        fun go() {
+            val i = FavBackup.save(this, c.settings.sp)
+            updateBackupInfo()
+            toast(if (i != null) "💾 Đã backup Yêu thích: $now" else "Không backup được, thử lại")
+        }
+        when {
+            empty && old == null -> toast("Yêu thích đang trống, chưa có gì để backup")
+            old == null -> go()
+            empty -> confirmDanger(
+                "YÊU THÍCH ĐANG TRỐNG!", "Ghi đè sẽ xoá luôn bản backup cũ",
+                "Backup cũ: ${fmtBackup(old)}.\nBấm GIỮ LẠI rồi chọn “Khôi phục” nếu muốn lấy lại.", "GHI ĐÈ"
+            ) { go() }
+            else -> confirmDanger(
+                "GHI ĐÈ BẢN BACKUP CŨ?", "Backup cũ: ${fmtBackup(old)}",
+                "Sẽ được thay bằng Yêu thích hiện tại: $now.", "GHI ĐÈ"
+            ) { go() }
+        }
+    }
+
+    /** Khoi phuc ca 3 tab ve dung luc backup. */
+    private fun doFavRestore() {
+        val c = core ?: return
+        val i = FavBackup.info(this)
+        if (i == null) { toast("Chưa có bản backup nào để khôi phục"); return }
+        confirmDanger(
+            "KHÔI PHỤC YÊU THÍCH?", "Backup lúc ${fmtBackup(i)}",
+            "Cả 3 tab sẽ trở về đúng như lúc backup. Nội dung Yêu thích hiện tại sẽ bị thay thế.", "KHÔI PHỤC"
+        ) {
+            if (!FavBackup.restore(this, c.settings.sp)) { toast("Không khôi phục được, thử lại"); return@confirmDanger }
+            favs.clear(); favs.addAll(Favs.load(c.settings.sp))
+            favChannels.clear(); favChannels.addAll(FavChannels.load(c.settings.sp))
+            favPls.clear(); favPls.addAll(FavPlaylists.load(c.settings.sp))
+            c.controller.bumpFavVersion()
+            refreshHearts()
+            lastQueueSig = ""
+            refreshQueue()
+            if (favMode) renderFavs(0, true)
+            toast("♻ Đã khôi phục Yêu thích: ${favPls.size} danh sách phát · ${favs.size} video · ${favChannels.size} kênh")
+        }
     }
 
     private fun curFavIdx(): Int = when (val t = currentFocus?.tag) {
