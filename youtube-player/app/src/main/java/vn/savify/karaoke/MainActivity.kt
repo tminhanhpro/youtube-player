@@ -1,9 +1,11 @@
 package vn.savify.karaoke
 
 import android.app.Activity
+import android.Manifest
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -409,6 +411,14 @@ class MainActivity : Activity(), IframeHost {
         favChannels.addAll(FavChannels.load(c.settings.sp))
         favPls.clear()
         favPls.addAll(FavPlaylists.load(c.settings.sp))
+        // Backup ngoai (Tai xuong/YoutubePlayer-Backup): nap lai ban con thieu (sau khi cai lai app) + sao ban chua co ra ngoai
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                FavBackup.syncExternal(this@MainActivity)
+                FavBackup.mirrorAll(this@MainActivity)
+            }
+            if (::backupInfoTv.isInitialized) updateBackupInfo()
+        }
         if (gridCols != c.settings.gridCols) applyGridCols(c.settings.gridCols)
         renderCats()
         if (resumeFav) { resumeFav = false; showFavorites() }
@@ -887,12 +897,13 @@ class MainActivity : Activity(), IframeHost {
         val ffRow = LinearLayout(this)
         ffRow.orientation = LinearLayout.HORIZONTAL
         fun ffBtn(text: String, act: () -> Unit): TextView {
-            val b = lbl(text, 24, TXT, true, 1)
+            val b = lbl(text, 22, TXT, true, 1)
             b.gravity = Gravity.CENTER
             focusable(b, box(PANEL, 20, 2, BORDER), box(FOCUS_CARD, 20, 4, CYAN))
             b.setOnClickListener { act() }
             return b
         }
+        ffRow.addView(ffBtn("🗂  Backup Center") { openBackupCenter() }, lin(0, p(60), 1f, r = 12))
         ffRow.addView(ffBtn("💾  Backup") { doFavBackup() }, lin(0, p(60), 1f, r = 12))
         ffRow.addView(ffBtn("♻  Khôi phục") { doFavRestore() }, lin(0, p(60), 1f))
         ff.addView(ffRow, lin(-1, -2))
@@ -1736,60 +1747,196 @@ class MainActivity : Activity(), IframeHost {
         cardViews.clear()
     }
 
-    private fun fmtBackup(i: FavBackupInfo): String =
-        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(i.ts)) +
-            " · ${i.pls} danh sách phát · ${i.vids} video · ${i.chs} kênh"
+    private val REQ_STORAGE = 4711
+    private var storageAsked = false
+
+    private fun missingStoragePerms(): List<String> {
+        val need = when {
+            Build.VERSION.SDK_INT >= 33 -> emptyList()
+            Build.VERSION.SDK_INT >= 29 -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            else -> listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        return need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    }
+
+    /** Xin quyen luu tru (1 lan moi lan mo app) de sao/doc backup ngoai. Tra ve true neu vua hien hop xin quyen. */
+    private fun askStoragePerms(): Boolean {
+        val m = missingStoragePerms()
+        if (m.isEmpty() || storageAsked) return false
+        storageAsked = true
+        requestPermissions(m.toTypedArray(), REQ_STORAGE)
+        return true
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_STORAGE) return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                val imp = FavBackup.syncExternal(this@MainActivity)
+                val mir = FavBackup.mirrorAll(this@MainActivity)
+                Pair(imp, mir)
+            }
+            if (::backupInfoTv.isInitialized) updateBackupInfo()
+            if (r.first > 0) toast("Đã tìm thấy ${r.first} bản backup trong Tải xuống, xem trong Backup Center")
+            else if (r.second > 0) toast("Đã sao backup ra Tải xuống/YoutubePlayer-Backup")
+        }
+    }
+
+    private fun fmtBackupDate(i: FavBackupInfo): String =
+        SimpleDateFormat("dd/MM/yyyy · HH:mm", Locale.getDefault()).format(Date(i.ts))
+
+    private fun fmtBackupCounts(i: FavBackupInfo): String = "${i.pls} danh sách phát · ${i.vids} video · ${i.chs} kênh"
 
     private fun updateBackupInfo() {
-        val i = FavBackup.info(this)
-        backupInfoTv.text = if (i == null) "Chưa có bản backup nào" else "Backup gần nhất: ${fmtBackup(i)}"
+        val l = FavBackup.list(this)
+        backupInfoTv.text = if (l.isEmpty()) "Chưa có bản backup nào"
+        else "${l.size} bản backup · gần nhất: ${fmtBackupDate(l[0])} · ${fmtBackupCounts(l[0])}"
     }
 
-    /** Backup toan bo 3 tab Yeu thich. Neu da co backup thi hoi truoc khi ghi de (de khong mat ban cu). */
+    /** Nut Backup: tao THEM 1 ban backup moi (ca 3 tab), khong ghi de ban cu. */
     private fun doFavBackup() {
         val c = core ?: return
-        val old = FavBackup.info(this)
-        val now = "${favPls.size} danh sách phát · ${favs.size} video · ${favChannels.size} kênh"
-        val empty = favPls.isEmpty() && favs.isEmpty() && favChannels.isEmpty()
-        fun go() {
-            val i = FavBackup.save(this, c.settings.sp)
-            updateBackupInfo()
-            toast(if (i != null) "💾 Đã backup Yêu thích: $now" else "Không backup được, thử lại")
+        if (favPls.isEmpty() && favs.isEmpty() && favChannels.isEmpty()) {
+            toast("Yêu thích đang trống, chưa có gì để backup")
+            return
         }
+        val asked = askStoragePerms()
+        val r = FavBackup.create(this, c.settings.sp)
+        when (r.status) {
+            "ok" -> toast(
+                "💾 Đã backup Yêu thích: ${fmtBackupCounts(r.info!!)} (hiện có ${FavBackup.list(this).size} bản)" +
+                    when {
+                        r.external -> "\nĐã sao ra Tải xuống/YoutubePlayer-Backup (còn khi gỡ app)"
+                        asked -> "\nHãy cấp quyền lưu trữ để sao backup ra Tải xuống"
+                        else -> "\nChưa sao được ra Tải xuống (chưa có quyền lưu trữ)"
+                    }
+            )
+            "same" -> toast("Bản backup mới nhất đã giống hệt Yêu thích hiện tại, không cần backup thêm")
+            "full" -> toast("Đã đủ ${FavBackup.MAX} bản backup, hãy xoá bớt trong Backup Center")
+            else -> toast("Không backup được, thử lại")
+        }
+        updateBackupInfo()
+    }
+
+    /** Nut Khoi phuc: 0 ban -> bao; 1 ban -> hoi xac nhan luon; nhieu ban -> mo Backup Center de chon. */
+    private fun doFavRestore() {
+        FavBackup.syncExternal(this)
+        val l = FavBackup.list(this)
         when {
-            empty && old == null -> toast("Yêu thích đang trống, chưa có gì để backup")
-            old == null -> go()
-            empty -> confirmDanger(
-                "YÊU THÍCH ĐANG TRỐNG!", "Ghi đè sẽ xoá luôn bản backup cũ",
-                "Backup cũ: ${fmtBackup(old)}.\nBấm GIỮ LẠI rồi chọn “Khôi phục” nếu muốn lấy lại.", "GHI ĐÈ"
-            ) { go() }
-            else -> confirmDanger(
-                "GHI ĐÈ BẢN BACKUP CŨ?", "Backup cũ: ${fmtBackup(old)}",
-                "Sẽ được thay bằng Yêu thích hiện tại: $now.", "GHI ĐÈ"
-            ) { go() }
+            l.isEmpty() -> toast("Chưa có bản backup nào để khôi phục")
+            l.size == 1 -> restoreWithConfirm(l[0]) {}
+            else -> openBackupCenter()
         }
     }
 
-    /** Khoi phuc ca 3 tab ve dung luc backup. */
-    private fun doFavRestore() {
-        val c = core ?: return
-        val i = FavBackup.info(this)
-        if (i == null) { toast("Chưa có bản backup nào để khôi phục"); return }
+    private fun restoreWithConfirm(b: FavBackupInfo, beforeRestore: () -> Unit) {
         confirmDanger(
-            "KHÔI PHỤC YÊU THÍCH?", "Backup lúc ${fmtBackup(i)}",
-            "Cả 3 tab sẽ trở về đúng như lúc backup. Nội dung Yêu thích hiện tại sẽ bị thay thế.", "KHÔI PHỤC"
+            "KHÔI PHỤC YÊU THÍCH?", "Backup lúc ${fmtBackupDate(b)}",
+            "Cả 3 tab sẽ trở về đúng như lúc backup (${fmtBackupCounts(b)}). Nội dung Yêu thích hiện tại sẽ bị thay thế.\nCần giữ bản hiện tại? Bấm GIỮ LẠI rồi “Backup” trước.",
+            "KHÔI PHỤC"
         ) {
-            if (!FavBackup.restore(this, c.settings.sp)) { toast("Không khôi phục được, thử lại"); return@confirmDanger }
-            favs.clear(); favs.addAll(Favs.load(c.settings.sp))
-            favChannels.clear(); favChannels.addAll(FavChannels.load(c.settings.sp))
-            favPls.clear(); favPls.addAll(FavPlaylists.load(c.settings.sp))
-            c.controller.bumpFavVersion()
-            refreshHearts()
-            lastQueueSig = ""
-            refreshQueue()
-            if (favMode) renderFavs(0, true)
-            toast("♻ Đã khôi phục Yêu thích: ${favPls.size} danh sách phát · ${favs.size} video · ${favChannels.size} kênh")
+            beforeRestore()
+            performRestore(b)
         }
+    }
+
+    private fun performRestore(b: FavBackupInfo) {
+        val c = core ?: return
+        if (!FavBackup.restore(this, c.settings.sp, b.ts)) { toast("Không khôi phục được, thử lại"); return }
+        favs.clear(); favs.addAll(Favs.load(c.settings.sp))
+        favChannels.clear(); favChannels.addAll(FavChannels.load(c.settings.sp))
+        favPls.clear(); favPls.addAll(FavPlaylists.load(c.settings.sp))
+        c.controller.bumpFavVersion()
+        refreshHearts()
+        lastQueueSig = ""
+        refreshQueue()
+        if (favMode) renderFavs(0, true)
+        updateBackupInfo()
+        toast("♻ Đã khôi phục Yêu thích: ${fmtBackupCounts(b)}")
+    }
+
+    /** Popup Backup Center: moi ban backup 1 hang (theo ngay gio), moi hang co nut Khoi phuc va Xoa. */
+    private fun openBackupCenter() {
+        askStoragePerms()
+        FavBackup.syncExternal(this)
+        val list = FavBackup.list(this)
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("🗂  Backup Center", 34, TXT, true, 1), lin(-1, -2))
+        body.addView(
+            lbl(
+                (if (list.isEmpty()) "Chưa có bản backup nào. Bấm “Backup” ở trang Yêu thích để tạo." else "${list.size} bản backup · mới nhất ở trên") +
+                    "\n" + (if (BackupMirror.canWrite(this)) "Mỗi bản còn được sao ra Tải xuống/YoutubePlayer-Backup, còn nguyên khi gỡ app."
+                    else "Chưa có quyền lưu trữ nên chưa sao ra Tải xuống."),
+                20, MUTED, false, 3
+            ),
+            lin(-1, -2, t = 6, b = 14)
+        )
+        var dlg: AlertDialog? = null
+        fun btn(text: String, red: Boolean, act: () -> Unit): TextView {
+            val b = lbl(text, 22, if (red) Color.WHITE else TXT, true, 1)
+            b.gravity = Gravity.CENTER
+            focusable(
+                b,
+                if (red) box(RED, 16) else box(BTN, 16, 2, BTN_BORDER),
+                box(if (red) RED else FOCUS2, 16, 4, CYAN)
+            )
+            b.setOnClickListener { act() }
+            return b
+        }
+        var firstBtn: View? = null
+        val listBox = LinearLayout(this)
+        listBox.orientation = LinearLayout.VERTICAL
+        for (b in list) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(p(16), p(10), p(12), p(10))
+            row.background = box(PANEL, 18, 2, BORDER)
+            val col = LinearLayout(this)
+            col.orientation = LinearLayout.VERTICAL
+            col.addView(lbl(fmtBackupDate(b), 28, TXT, true, 1), lin(-1, -2))
+            col.addView(lbl(fmtBackupCounts(b), 20, MUTED, false, 1), lin(-1, -2, t = 2))
+            row.addView(col, lin(0, -2, 1f))
+            val rs = btn("♻ Khôi phục", false) {
+                restoreWithConfirm(b) { dlg?.dismiss() }
+            }
+            val dl = btn("🗑 Xoá", true) {
+                confirmDanger(
+                    "XOÁ BẢN BACKUP?", "Backup lúc ${fmtBackupDate(b)}",
+                    "Bản backup này (${fmtBackupCounts(b)}) sẽ bị xoá vĩnh viễn, không lấy lại được.", "XOÁ"
+                ) {
+                    FavBackup.delete(this, b.ts)
+                    toast("Đã xoá bản backup")
+                    dlg?.dismiss()
+                    updateBackupInfo()
+                    openBackupCenter()
+                }
+            }
+            row.addView(rs, lin(p(190), p(56), l = 12))
+            row.addView(dl, lin(p(130), p(56), l = 10))
+            listBox.addView(row, lin(-1, -2, b = 10))
+            if (firstBtn == null) firstBtn = rs
+        }
+        if (list.isNotEmpty()) {
+            val sv = ScrollView(this)
+            sv.isVerticalScrollBarEnabled = false
+            sv.addView(listBox, FrameLayout.LayoutParams(-1, -2))
+            body.addView(sv, lin(-1, minOf(list.size, 5) * p(92)))
+        }
+        val close = btn("ĐÓNG", false) { dlg?.dismiss() }
+        body.addView(close, lin(-1, p(60), t = 8))
+        val wrap = LinearLayout(this)
+        wrap.orientation = LinearLayout.VERTICAL
+        wrap.setPadding(p(28), p(24), p(28), p(24))
+        wrap.addView(body, lin(-1, -2))
+        val d = track(AlertDialog.Builder(this).setView(wrap))
+        d.window?.setBackgroundDrawable(box(PANEL2, 28, 4, CYAN))
+        d.window?.setLayout(p(920), ViewGroup.LayoutParams.WRAP_CONTENT)
+        d.window?.setGravity(Gravity.CENTER)
+        dlg = d
+        (firstBtn ?: close).requestFocus()
     }
 
     private fun curFavIdx(): Int = when (val t = currentFocus?.tag) {

@@ -2,6 +2,7 @@ package vn.savify.karaoke
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -129,40 +130,128 @@ object PlaylistLink {
 
 data class FavBackupInfo(val ts: Long, val pls: Int, val vids: Int, val chs: Int)
 
+class FavBackupResult(val status: String, val info: FavBackupInfo?, val external: Boolean = false) // status: ok | same | full | error
+
 /**
- * Backup/khoi phuc Yeu thich (ca 3 tab: danh sach phat "favpl", video "favs", kenh "favch").
- * Ban backup nam trong file rieng "favbackup" cua app (khong bi anh huong khi xoa/sua Yeu thich) va con nguyen
- * khi cai de len ban moi (cung applicationId + chu ky).
+ * Kho backup Yeu thich: moi ban backup la 1 file trong filesDir/fav_backups (ten file mang san ngay gio + so luong,
+ * nen liet ke khong phai doc noi dung). Moi ban gom ca 3 tab: danh sach phat "favpl", video "favs", kenh "favch".
+ * filesDir nam trong bo nho rieng cua app: giu nguyen khi cai de len ban moi (cung applicationId + chu ky).
  */
 object FavBackup {
-    private const val FILE = "favbackup"
+    const val MAX = 30
+    private val EXT_NAME = Regex("^yt-fav-(\\d+)_\\d+_\\d+_\\d+\\.json$")
+    private val NAME = Regex("^fav_(\\d+)_(\\d+)_(\\d+)_(\\d+)\\.json$")
 
+    private fun dir(ctx: Context): File = File(ctx.filesDir, "fav_backups").apply { mkdirs() }
+    private fun fileOf(ctx: Context, i: FavBackupInfo) = File(dir(ctx), "fav_${i.ts}_${i.pls}_${i.vids}_${i.chs}.json")
     private fun cnt(s: String?): Int = try { JSONArray(s ?: "[]").length() } catch (e: Exception) { 0 }
 
-    fun info(ctx: Context): FavBackupInfo? {
-        val b = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        val ts = b.getLong("ts", 0L)
-        if (ts == 0L) return null
-        return FavBackupInfo(ts, cnt(b.getString("favpl", null)), cnt(b.getString("favs", null)), cnt(b.getString("favch", null)))
+    private fun write(ctx: Context, info: FavBackupInfo, favpl: String, favs: String, favch: String): Boolean = try {
+        val o = JSONObject().put("ts", info.ts).put("favpl", favpl).put("favs", favs).put("favch", favch)
+        val f = fileOf(ctx, info)
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(o.toString(), Charsets.UTF_8)
+        tmp.renameTo(f) || run { f.delete(); tmp.renameTo(f) }
+    } catch (e: Exception) {
+        false
     }
 
-    fun save(ctx: Context, sp: SharedPreferences): FavBackupInfo? {
-        val ok = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
-            .putString("favpl", sp.getString("favpl", null) ?: "[]")
-            .putString("favs", sp.getString("favs", null) ?: "[]")
-            .putString("favch", sp.getString("favch", null) ?: "[]")
-            .putLong("ts", System.currentTimeMillis())
-            .commit()
-        return if (ok) info(ctx) else null
+    /** Ban backup don cua phien ban truoc (SharedPreferences "favbackup") -> chuyen thanh 1 file trong kho moi. */
+    private fun migrate(ctx: Context) {
+        try {
+            val b = ctx.getSharedPreferences("favbackup", Context.MODE_PRIVATE)
+            val ts = b.getLong("ts", 0L)
+            if (ts == 0L) return
+            val pl = b.getString("favpl", null) ?: "[]"
+            val fv = b.getString("favs", null) ?: "[]"
+            val ch = b.getString("favch", null) ?: "[]"
+            if (write(ctx, FavBackupInfo(ts, cnt(pl), cnt(fv), cnt(ch)), pl, fv, ch)) b.edit().clear().commit()
+        } catch (e: Exception) {
+        }
     }
 
-    fun restore(ctx: Context, sp: SharedPreferences): Boolean {
-        val b = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        if (b.getLong("ts", 0L) == 0L) return false
+    /** Cac ban backup, moi nhat truoc. */
+    fun list(ctx: Context): List<FavBackupInfo> {
+        migrate(ctx)
+        val out = ArrayList<FavBackupInfo>()
+        dir(ctx).listFiles()?.forEach { f ->
+            val m = NAME.matchEntire(f.name) ?: return@forEach
+            val g = m.groupValues
+            out.add(FavBackupInfo(g[1].toLong(), g[2].toInt(), g[3].toInt(), g[4].toInt()))
+        }
+        return out.sortedByDescending { it.ts }
+    }
+
+    private fun read(ctx: Context, ts: Long): JSONObject? {
+        val i = list(ctx).firstOrNull { it.ts == ts } ?: return null
+        return try { JSONObject(fileOf(ctx, i).readText(Charsets.UTF_8)) } catch (e: Exception) { null }
+    }
+
+    /** Tao them 1 ban backup moi tu Yeu thich hien tai (khong ghi de ban cu). */
+    fun create(ctx: Context, sp: SharedPreferences): FavBackupResult {
+        val pl = sp.getString("favpl", null) ?: "[]"
+        val fv = sp.getString("favs", null) ?: "[]"
+        val ch = sp.getString("favch", null) ?: "[]"
+        val all = list(ctx)
+        val latest = all.firstOrNull()
+        if (latest != null) {
+            val o = read(ctx, latest.ts)
+            if (o != null && o.optString("favpl") == pl && o.optString("favs") == fv && o.optString("favch") == ch)
+                return FavBackupResult("same", latest)
+        }
+        if (all.size >= MAX) return FavBackupResult("full", null)
+        val info = FavBackupInfo(maxOf(System.currentTimeMillis(), (latest?.ts ?: 0L) + 1), cnt(pl), cnt(fv), cnt(ch))
+        if (!write(ctx, info, pl, fv, ch)) return FavBackupResult("error", null)
+        return FavBackupResult("ok", info, mirrorOne(ctx, info))
+    }
+
+    private fun rawJson(ctx: Context, ts: Long): String? {
+        val i = list(ctx).firstOrNull { it.ts == ts } ?: return null
+        return try { fileOf(ctx, i).readText(Charsets.UTF_8) } catch (e: Exception) { null }
+    }
+
+    /** Sao 1 ban backup ra thu muc Tai xuong (con khi go app). */
+    fun mirrorOne(ctx: Context, i: FavBackupInfo): Boolean {
+        val js = rawJson(ctx, i.ts) ?: return false
+        return BackupMirror.write(ctx, BackupMirror.nameOf(i), js)
+    }
+
+    /** Sao tat ca ban backup chua co ra Tai xuong. Tra ve so ban da co ban sao ben ngoai. */
+    fun mirrorAll(ctx: Context): Int = list(ctx).count { mirrorOne(ctx, it) }
+
+    /** Nap cac ban backup co san ben ngoai (vd sau khi cai lai app) ma trong app chua co. Tra ve so ban nap them. */
+    fun syncExternal(ctx: Context): Int {
+        val have = list(ctx).map { it.ts }.toHashSet()
+        var n = 0
+        for ((name, json) in BackupMirror.readAll(ctx)) {
+            if (have.size >= MAX) break
+            val ts = EXT_NAME.matchEntire(name)?.groupValues?.get(1)?.toLongOrNull() ?: continue
+            if (ts in have) continue
+            try {
+                val o = JSONObject(json)
+                val pl = o.optString("favpl", "[]")
+                val fv = o.optString("favs", "[]")
+                val ch = o.optString("favch", "[]")
+                if (write(ctx, FavBackupInfo(ts, cnt(pl), cnt(fv), cnt(ch)), pl, fv, ch)) { have.add(ts); n++ }
+            } catch (e: Exception) {
+            }
+        }
+        return n
+    }
+
+    /** Khoi phuc ca 3 tab ve dung ban backup [ts]. */
+    fun restore(ctx: Context, sp: SharedPreferences, ts: Long): Boolean {
+        val o = read(ctx, ts) ?: return false
         return sp.edit()
-            .putString("favpl", b.getString("favpl", null) ?: "[]")
-            .putString("favs", b.getString("favs", null) ?: "[]")
-            .putString("favch", b.getString("favch", null) ?: "[]")
+            .putString("favpl", o.optString("favpl", "[]"))
+            .putString("favs", o.optString("favs", "[]"))
+            .putString("favch", o.optString("favch", "[]"))
             .commit()
+    }
+
+    fun delete(ctx: Context, ts: Long): Boolean {
+        val i = list(ctx).firstOrNull { it.ts == ts } ?: return false
+        BackupMirror.delete(ctx, BackupMirror.nameOf(i)) // xoa luon ban sao ngoai, khong thi lan sau se tu nap lai
+        return fileOf(ctx, i).delete()
     }
 }

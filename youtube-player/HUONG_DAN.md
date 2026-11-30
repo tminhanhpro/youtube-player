@@ -101,8 +101,17 @@ Thanh tiến trình ở khung ĐANG PHÁT giờ là thanh trượt chọn đư�
 - **Phát một danh sách đã lưu** sẽ thay hàng đợi hiện tại: nếu hàng đợi (gồm bài đang phát) chưa được lưu thành danh sách nào thì app hỏi lại; chọn “PHÁT & THAY” để tiếp tục hoặc “GIỮ LẠI” rồi bấm “Lưu” trước. Hàng đợi trống hoặc đã được lưu thì phát luôn, không hỏi.
 - **Bỏ tim ở bất kỳ đâu** (nút ❤ ở khung đang phát, nút ❤ trong hàng đợi, menu video/kênh/playlist khi tìm kiếm) cũng hiện hộp xác nhận “BỎ YÊU THÍCH”. Thêm tim thì vẫn thêm ngay.
 
-### Backup / Khôi phục Yêu thích
-- Ở **dưới trang Yêu thích** có 2 nút: **💾 Backup** và **♻ Khôi phục**, kèm dòng cho biết backup gần nhất (ngày giờ và số danh sách phát / video / kênh).
-- **Backup** lưu cả 3 tab (Danh Sách Phát, Video, Kênh) vào bộ nhớ riêng của app. Nếu đã có backup, app hỏi xác nhận trước khi ghi đè (và cảnh báo riêng khi Yêu thích đang trống, tránh ghi đè mất bản tốt).
-- **Khôi phục** đưa cả 3 tab về đúng như lúc backup (có hộp xác nhận đỏ, vì nội dung hiện tại sẽ bị thay). Dùng được cả khi lỡ xoá trắng cả 3 tab.
-- **Cài đè bản mới (update)** giữ nguyên Yêu thích và cả bản backup, vì app giữ cùng mã ứng dụng + khoá ký `karaoke.jks`. Chỉ **gỡ app rồi cài lại** mới mất dữ liệu; từ Android 11, app đã bật cờ để hệ thống hỏi “giữ dữ liệu ứng dụng” khi gỡ.
+### Backup Center / Backup / Khôi phục Yêu thích
+- Ở **dưới trang Yêu thích** có 3 nút: **🗂 Backup Center** (góc trái), **💾 Backup**, **♻ Khôi phục**, và một dòng cho biết số bản backup + bản gần nhất.
+- **Backup** tạo **thêm 1 bản backup mới** (cả 3 tab: Danh Sách Phát, Video, Kênh), không ghi đè bản cũ. Tối đa 30 bản; nếu Yêu thích không đổi so với bản mới nhất thì app báo không cần backup thêm.
+- **Backup Center** mở popup liệt kê các bản backup theo ngày giờ (mới nhất ở trên), mỗi bản 1 hàng với nút **♻ Khôi phục** và **🗑 Xoá**. Cả hai đều có hộp xác nhận lớn màu đỏ giữa màn hình.
+- **Khôi phục** (nút ở dưới trang): nếu có nhiều bản thì mở Backup Center để chọn; nếu chỉ có **1 bản** thì hỏi xác nhận luôn, không mở Backup Center. Khôi phục đưa cả 3 tab về đúng như lúc backup.
+- Bản backup được lưu thành từng file trong bộ nhớ riêng của app (`files/fav_backups`). Bản backup đơn của phiên bản trước tự động được chuyển sang Backup Center.
+- **Cài đè bản mới (update)** giữ nguyên Yêu thích và toàn bộ các bản backup, vì app giữ cùng mã ứng dụng + khoá ký `karaoke.jks`.
+
+#### Backup sống sót khi gỡ app
+- Mỗi bản backup còn được **sao tự động ra thư mục `Tải xuống/YoutubePlayer-Backup`** (file `yt-fav-….json`). Thư mục này nằm ngoài bộ nhớ riêng của app nên **không bị xoá khi gỡ app**.
+- Android 10 trở lên: ghi qua MediaStore, không cần cấp quyền ghi. Android 9 trở xuống: app sẽ xin **quyền lưu trữ** (hãy bấm Cho phép). Android 10–12 cũng xin quyền đọc để thấy lại file sau khi cài lại.
+- **Sau khi cài lại app:** mở app → app tự nạp lại các bản backup tìm thấy trong thư mục trên → vào Yêu thích → **Backup Center** (hoặc nút Khôi phục) để khôi phục. Nếu app hỏi quyền lưu trữ thì bấm Cho phép.
+- Xoá một bản trong Backup Center sẽ xoá luôn bản sao ngoài (để lần sau không tự nạp lại).
+- Lưu ý: nếu muốn chắc chắn, có thể chép thư mục `Tải xuống/YoutubePlayer-Backup` ra USB/điện thoại. Việc thấy lại file sau khi cài lại phụ thuộc phiên bản Android của box (chưa kiểm tra được trên máy thật).
