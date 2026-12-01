@@ -159,7 +159,7 @@ class MainActivity : Activity(), IframeHost {
         } else if (!homeMode) {
             showHome()
         }
-        if (cardViews.isNotEmpty() && !fullscreen) cardViews[0].post { cardViews[0].requestFocus() }
+        if (cardViews.isNotEmpty() && !fullscreen && !homeMode) cardViews[0].post { cardViews[0].requestFocus() }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -224,6 +224,28 @@ class MainActivity : Activity(), IframeHost {
     private var pendingQFocus: Pair<Int, Int>? = null
     private var gridCols = 3
     private var centerWpx = 0
+    private var leftWpx = 0
+    private var queueHidden = false
+    private lateinit var queuePanel: View
+    private lateinit var queueToggleBtn: FrameLayout
+    private var hotTryAt = 0L
+    /** Sau khi bam nut an/hien hang cho: giu con tro remote tren nut do (khong cho nhay xuong luoi bai hat). */
+    private var holdQueueFocusUntil = 0L
+    private fun holdingQueueBtn() = SystemClock.elapsedRealtime() < holdQueueFocusUntil
+    private var homeForYouOnly = false
+    private lateinit var homeHead: LinearLayout
+    private var homeHeadSig = ""
+    private var homeHeadMix: View? = null
+    private var homeHeadFy: View? = null
+    private val homeChips = ArrayList<View>()          // chip "Tim nhanh" o dau trang (de remote di chuyen len/xuong chinh xac)
+    private var homeRelLabel: TextView? = null
+    private var homeMoreBtn: View? = null
+    private lateinit var gridScroll: ScrollView
+    /** MOT nguon "Goi y cho ban" dung chung cho trang chu, trang Goi y, bang tim kiem va nut Goi y (tai san de mo la co ngay). */
+    private var forYouPager: HomeFeed.ForYouPager? = null
+    private var homePager: HomeFeed.ForYouPager? = null
+    private var homeRelBox: LinearLayout? = null
+    private var homeMore: (() -> Unit)? = null
     private lateinit var qrCap: TextView
     private lateinit var qrUrl: TextView
     private lateinit var catBox: LinearLayout
@@ -292,6 +314,7 @@ class MainActivity : Activity(), IframeHost {
     private var plReturnHome = false
     private var homeJob: Job? = null
     private lateinit var suggestBox: LinearLayout
+    private lateinit var suggestScroll: ScrollView
     private var suggestJob: Job? = null
     private var suggestVisible = false
     private var suggestSeq = 0
@@ -459,12 +482,14 @@ class MainActivity : Activity(), IframeHost {
         if (gridCols != c.settings.gridCols) applyGridCols(c.settings.gridCols)
         renderCats()
         if (resumeFav) { resumeFav = false; showFavorites() }
+        coreJobs.add(scope.launch { delay(1500); warmForYou() })
         coreJobs.add(scope.launch { c.controller.ui.collect { renderUi(it) } })
         coreJobs.add(scope.launch { c.controller.search.collect { renderSearch(it) } })
         coreJobs.add(scope.launch { c.controller.karaoke.collect { renderKaraokeBtn(it) } })
         coreJobs.add(scope.launch {
             c.controller.historyImported.collect { msg ->
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                resetForYou()
                 if (homeMode && dialogs == 0) renderHome()
             }
         })
@@ -593,10 +618,18 @@ class MainActivity : Activity(), IframeHost {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
-    private fun calcCardW(): Int {
-        val n = gridCols.coerceIn(1, 4)
-        return (centerWpx - p(14 * (n - 1)) - (if (n >= 3) 0 else p(8))) / n
-    }
+    /** So bai moi hang that su: an hang cho thi khung rong ra, them 1 bai moi hang (toi da 5). */
+    private fun effCols(): Int = if (queueHidden) (gridCols.coerceIn(1, 4) + 1).coerceAtMost(5) else gridCols.coerceIn(1, 4)
+
+    private fun calcCardW(): Int = calcCardWFor(effCols())
+
+    private fun calcCardWFor(n: Int): Int = (centerWpx - p(14 * (n - 1)) - (if (n >= 3) 0 else p(8))) / n
+
+    /**
+     * So cot cua \"Goi y cho ban\": khi hang doi dang hien (khung giua hep) chi 2 cot de thumbnail TO nhu luc tim kiem,
+     * khong bao gio 1 cot kieu danh sach nho; an hang doi thi toi da 3 cot.
+     */
+    private fun forYouCols(): Int = if (queueHidden) effCols().coerceIn(2, 3) else 2
 
     private fun track(b: AlertDialog.Builder): AlertDialog {
         val d = b.create()
@@ -616,6 +649,7 @@ class MainActivity : Activity(), IframeHost {
         val dm = resources.displayMetrics
         sc = (dm.widthPixels / 1920f).coerceIn(0.4f, 2.5f)
         val leftW = dm.widthPixels - p(64 + 520 + 16)
+        leftWpx = leftW
         centerWpx = leftW - p(QUEUE_W + 16)
         cardW = calcCardW()
 
@@ -679,7 +713,12 @@ class MainActivity : Activity(), IframeHost {
 
         videoBox.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() }
         slot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoBox() }
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, n -> onFocusMoved(n) }
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, n ->
+            if (n != null && holdingQueueBtn() && n !== queueToggleBtn && isInResultArea(n)) {
+                // vua bam an/hien hang cho: neu focus bi day xuong luoi bai hat thi tra lai nut
+                queueToggleBtn.post { queueToggleBtn.requestFocus() }
+            } else onFocusMoved(n)
+        }
     }
 
 
@@ -836,6 +875,15 @@ class MainActivity : Activity(), IframeHost {
         mixBtn.contentDescription = "Mix của tôi: phát ngẫu nhiên các bài hay nghe"
         mixBtn.setOnClickListener { playMyMix() }
         row.addView(mixBtn, lin(-2, p(56), l = 12))
+        val fyBtn = LinearLayout(this)
+        fyBtn.orientation = LinearLayout.HORIZONTAL
+        fyBtn.gravity = Gravity.CENTER
+        fyBtn.setPadding(p(20), 0, p(20), 0)
+        focusable(fyBtn, box(0xFFC62828.toInt(), 28), box(0xFFC62828.toInt(), 28, 4, CYAN))
+        fyBtn.addView(lbl("✨  Gợi ý cho bạn", 22, Color.WHITE, true, 1), lin(-2, -2))
+        fyBtn.contentDescription = "Gợi ý cho bạn: nhảy tới phần video gợi ý"
+        fyBtn.setOnClickListener { openForYou() }
+        row.addView(fyBtn, lin(-2, p(56), l = 12))
         row.addView(favBtn, lin(p(56), p(56), l = 12))
         row.addView(circleBtn("folder", 0xFF2E7D32.toInt()) { showLocal() }, lin(p(56), p(56), l = 12))
         val dlWrap = circleBtn("download", 0xFF00897B.toInt()) { showDownloads() }
@@ -845,10 +893,40 @@ class MainActivity : Activity(), IframeHost {
         dlBadge.visibility = View.GONE
         dlWrap.addView(dlBadge, FrameLayout.LayoutParams(p(22), p(22), Gravity.TOP or Gravity.END))
         row.addView(dlWrap, lin(p(56), p(56), l = 12))
+        queueToggleBtn = circleBtn("queue", 0xFF3949AB.toInt()) { toggleQueuePanel() }
+        queueToggleBtn.contentDescription = "Ẩn / hiện cửa sổ hàng chờ phát"
+        row.addView(queueToggleBtn, lin(p(56), p(56), l = 12))
         val offBtn = circleBtn("power", 0xFF455A64.toInt()) { blackoutOn() }
         offBtn.contentDescription = "Tắt màn hình (nhạc vẫn phát)"
         row.addView(offBtn, lin(p(56), p(56), l = 12))
         return row
+    }
+
+    /** Nut giua Tai xuong va Tat man hinh: an / hien cua so hang cho. An thi luoi ket qua them 1 bai moi hang. */
+    private fun isInResultArea(v: View): Boolean {
+        var p: android.view.ViewParent? = v.parent
+        if (v === gridBox) return true
+        while (p != null) {
+            if (p === gridBox) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    private fun toggleQueuePanel() {
+        holdQueueFocusUntil = SystemClock.elapsedRealtime() + 1500L // dat truoc khi ve lai luoi de cac ham ve khong cuop focus
+        queueHidden = !queueHidden
+        queuePanel.visibility = if (queueHidden) View.GONE else View.VISIBLE
+        centerWpx = if (queueHidden) leftWpx else leftWpx - p(QUEUE_W + 16)
+        (queueToggleBtn.getChildAt(0) as? IconView)?.set(if (queueHidden) "queue_off" else "queue")
+        toast(if (queueHidden) "Đã ẩn hàng chờ · mỗi hàng kết quả hiện ${effCols()} bài" else "Đã hiện hàng chờ")
+        applyGridCols(gridCols)
+        // giu con tro remote dung yen tren nut (khong nhay xuong cac bai hat ben duoi)
+        holdQueueFocusUntil = SystemClock.elapsedRealtime() + 1500L
+        queueToggleBtn.requestFocus()
+        for (d in longArrayOf(0L, 80L, 250L, 600L, 1100L)) {
+            queueToggleBtn.postDelayed({ if (holdingQueueBtn() && !queueToggleBtn.hasFocus()) queueToggleBtn.requestFocus() }, d)
+        }
     }
 
     private fun blackoutOn() {
@@ -937,7 +1015,11 @@ class MainActivity : Activity(), IframeHost {
         searchEt.isFocusable = false
         searchEt.isFocusableInTouchMode = false
         editBox.setOnClickListener { startEditing() }
-        editBox.setOnFocusChangeListener { _, _ -> updateSearchRing() }
+        editBox.setOnFocusChangeListener { _, f ->
+            updateSearchRing()
+            // chi di chuyen toi o tim kiem (chua bam OK, chua co ban phim): bang chu de hien ngay de chon
+            if (f && !suggestVisible && dialogs == 0 && !fullscreen && !holdingQueueBtn()) renderSuggest("", null, emptyList())
+        }
         searchField.addView(editBox, lin(0, -1, 1f))
         barFocus.add(editBox)
 
@@ -995,10 +1077,29 @@ class MainActivity : Activity(), IframeHost {
         barRow.addView(karaokeBtn, lin(-2, p(68), l = 14))
         barFocus.add(karaokeBtn)
         col.addView(barRow, lin(-1, p(68)))
-        suggestBox = LinearLayout(this)
+        // Bang goi y nam trong khung CUON (cao toi da ~60% man hinh): remote bam ↓ xuong cac dong goi y o duoi van chon duoc,
+        // khung tu cuon theo dong dang chon (truoc day dong nao tran khoi man hinh la khong toi duoc)
+        val maxSuggestH = (resources.displayMetrics.heightPixels * 0.6f).toInt()
+        suggestScroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val avail = View.MeasureSpec.getSize(heightMeasureSpec)
+                val cap = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED || avail <= 0) maxSuggestH else minOf(maxSuggestH, avail)
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST))
+            }
+        }
+        suggestScroll.isVerticalScrollBarEnabled = false
+        suggestScroll.isFocusable = false
+        suggestScroll.visibility = View.GONE
+        suggestBox = object : LinearLayout(this) {
+            override fun setVisibility(visibility: Int) {
+                super.setVisibility(visibility)
+                if (this@MainActivity::suggestScroll.isInitialized) suggestScroll.visibility = visibility
+            }
+        }
         suggestBox.orientation = LinearLayout.VERTICAL
         suggestBox.visibility = View.GONE
-        col.addView(suggestBox, lin(-1, -2, t = 8))
+        suggestScroll.addView(suggestBox, FrameLayout.LayoutParams(-1, -2))
+        col.addView(suggestScroll, lin(-1, -2, t = 8))
         col.addView(buildQuickRow(), lin(-1, p(60), t = 10))
 
         val mid = LinearLayout(this)
@@ -1007,6 +1108,10 @@ class MainActivity : Activity(), IframeHost {
 
         val gcol = LinearLayout(this)
         gcol.orientation = LinearLayout.VERTICAL
+        // Dau trang co dinh (Trang chu + ket qua tim): Mix cua toi + hang Tim nhanh, remote bam ↑ la toi duoc
+        homeHead = LinearLayout(this)
+        homeHead.orientation = LinearLayout.VERTICAL
+        gcol.addView(homeHead, lin(-1, -2))
         // Thanh loc: "Cung ca si" + goi y that cua YouTube cho cum dang tim (OK = thu hep ket qua, khong can go)
         filterScroll = android.widget.HorizontalScrollView(this)
         filterScroll.isHorizontalScrollBarEnabled = false
@@ -1031,6 +1136,7 @@ class MainActivity : Activity(), IframeHost {
         gridBox.orientation = LinearLayout.VERTICAL
         gridBox.setPadding(p(4), p(6), p(4), p(20))
         sv.addView(gridBox, FrameLayout.LayoutParams(-1, -2))
+        gridScroll = sv
         gcol.addView(sv, lin(-1, 0, 1f))
         // Chan trang Yeu thich: Backup | Khoi phuc (chi hien khi dang o trang Yeu thich)
         val ff = LinearLayout(this)
@@ -1054,7 +1160,8 @@ class MainActivity : Activity(), IframeHost {
         favFooter = ff
         gcol.addView(ff, lin(-1, -2, t = 6, b = 6))
         mid.addView(gcol, lin(0, -1, 1f))
-        mid.addView(buildQueue(), lin(p(QUEUE_W), -1, l = 16))
+        queuePanel = buildQueue()
+        mid.addView(queuePanel, lin(p(QUEUE_W), -1, l = 16))
         return col
     }
 
@@ -1583,6 +1690,8 @@ class MainActivity : Activity(), IframeHost {
             if (sv.query == homeSearchQuery) return
             leaveHomeMode()
         }
+        ensureHomeHead()
+        homeHead.visibility = if (SearchService.isSubQuery(sv.query)) View.GONE else View.VISIBLE
         val dq = SearchService.displayQuery(sv.query)
         val isPlQ = sv.query.startsWith("pl:")
         val isChQ = sv.query.startsWith("ch:")
@@ -1618,7 +1727,7 @@ class MainActivity : Activity(), IframeHost {
 
         val fIdx = (currentFocus?.tag as? CardTag)?.index ?: -1
         val from = if (append) shownCount else 0
-        val cols = gridCols
+        val cols = effCols()
         val startRow = from / cols
         while (gridBox.childCount > startRow) gridBox.removeViewAt(gridBox.childCount - 1)
         while (cardViews.size > startRow * cols) cardViews.removeAt(cardViews.size - 1)
@@ -1644,7 +1753,9 @@ class MainActivity : Activity(), IframeHost {
         shownFirst = res.firstOrNull()?.videoId
 
         updateMoreFooter(sv, true)
-        if (focusFirstCard && cardViews.isNotEmpty() && !fullscreen) {
+        if (holdingQueueBtn()) {
+            // dang giu con tro tren nut an/hien hang cho: khong chuyen focus
+        } else if (focusFirstCard && cardViews.isNotEmpty() && !fullscreen) {
             focusFirstCard = false // vua bam chip tren thanh loc: nhay toi bai dau tien cua ket qua moi
             cardViews[0].requestFocus()
         } else if (footerHadFocus && from < cardViews.size) cardViews[from].requestFocus() // dang o nut "tai them" -> nhay toi bai moi dau tien
@@ -1815,14 +1926,14 @@ class MainActivity : Activity(), IframeHost {
         if (favMode) renderFavs(0) else if (homeMode) renderHome() else core?.let { renderSearch(it.controller.search.value) }
     }
 
-    private fun makeCard(h: SearchHit, idx: Int): View {
-        val horiz = gridCols == 1
+    private fun makeCard(h: SearchHit, idx: Int, nCols: Int = effCols()): View {
+        val horiz = nCols == 1
         val c = LinearLayout(this)
         c.orientation = if (horiz) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (horiz) c.gravity = Gravity.CENTER_VERTICAL
         c.setPadding(p(8), p(8), p(8), p(10))
         focusable(c, box(PANEL, 18, 2, BORDER), box(FOCUS_CARD, 18, 4, CYAN))
-        val tw = if (horiz) p(300) else cardW - p(16)
+        val tw = if (horiz) p(300) else calcCardWFor(nCols) - p(16)
         val th = FrameLayout(this)
         val iv = ImageView(this)
         iv.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -1887,6 +1998,12 @@ class MainActivity : Activity(), IframeHost {
                 onCardFocused(h)
                 val total = core?.controller?.search?.value?.results?.size ?: 0
                 if (!favMode && !homeMode && idx >= total - 4) tvLoadMore()
+                if (homeMode) {
+                    // danh sach "Goi y cho ban" khong gioi han: toi gan cuoi thi tai them
+                    val rb = homeRelBox
+                    val row = c.parent as? ViewGroup
+                    if (rb != null && row != null && row.parent === rb && rb.indexOfChild(row) >= rb.childCount - 3) homeMore?.invoke()
+                }
             }
         }
         return c
@@ -1966,36 +2083,58 @@ class MainActivity : Activity(), IframeHost {
         if (favMode) renderFavs(pos)
     }
 
-    private fun isFavChannel(name: String) = favChannels.any { it.name.equals(name, true) }
+    /** Mot kenh da dang ky: kenh dang ky ngay trong app (co ma 1 video) hoac nhap tu Takeout (co ma kenh UC...). */
+    private class SubEntry(val name: String, val videoId: String, val ucId: String)
 
+    /** Danh sach dang ky chung: kenh dang ky trong app truoc, roi kenh nhap tu Takeout (khong trung ten). */
+    private fun subscriptionList(): List<SubEntry> {
+        val c = core ?: return emptyList()
+        val out = ArrayList<SubEntry>()
+        val seen = HashSet<String>()
+        for (f in favChannels) if (seen.add(TextNorm.norm(f.name))) out.add(SubEntry(f.name, f.videoId, ""))
+        for (sc in Subs.load(c.settings.sp)) if (seen.add(TextNorm.norm(sc.name))) out.add(SubEntry(sc.name, "", sc.id))
+        return out
+    }
+
+    private fun isFavChannel(name: String): Boolean {
+        val c = core
+        if (favChannels.any { it.name.equals(name, true) }) return true
+        if (c == null) return false
+        val key = TextNorm.norm(name)
+        return Subs.load(c.settings.sp).any { TextNorm.norm(it.name) == key }
+    }
+
+    /** Dang ky kenh: luu ngay trong app, khong can dang nhap YouTube. */
     private fun addFavChannel(h: SearchHit) {
         val c = core ?: return
-        if (isFavChannel(h.channel)) { toast("Kênh này đã có trong Yêu thích"); return }
+        if (isFavChannel(h.channel)) { toast("Bạn đã đăng ký kênh này rồi"); return }
         favChannels.add(0, FavChannel(h.channel, h.videoId))
         FavChannels.save(c.settings.sp, favChannels)
-        toast("⭐ Đã thêm kênh: ${h.channel}")
+        toast("✅ Đã đăng ký kênh: ${h.channel}")
     }
 
     private fun removeFavChannel(name: String) {
         val c = core ?: return
-        if (!favChannels.removeAll { it.name.equals(name, true) }) return
-        FavChannels.save(c.settings.sp, favChannels)
-        toast("Đã bỏ kênh: $name")
+        val a = favChannels.removeAll { it.name.equals(name, true) }
+        val b = Subs.removeByName(c.settings.sp, name)
+        if (!a && !b) return
+        if (a) FavChannels.save(c.settings.sp, favChannels)
+        toast("Đã huỷ đăng ký kênh: $name")
         if (favMode) renderFavs(curFavIdx())
     }
 
-    /** Nut kenh yeu thich o dau trang Yeu thich: OK = xem video cua kenh, giu OK = bo kenh. */
-    private fun makeChannelChip(fc: FavChannel): View {
-        val b = lbl("📺  ${fc.name}", 22, TXT, true, 1)
+    /** Nut kenh dang ky o tab Dang ky: OK = xem video cua kenh, giu OK = huy dang ky. */
+    private fun makeChannelChip(se: SubEntry): View {
+        val b = lbl("📺  ${se.name}", 22, TXT, true, 1)
         b.gravity = Gravity.CENTER_VERTICAL
         b.setPadding(p(20), 0, p(20), 0)
         focusable(b, box(PANEL, 18, 2, BORDER), box(FOCUS_CARD, 18, 4, CYAN))
         b.setOnClickListener {
             leaveFavMode()
-            openChannel(SearchHit(fc.videoId, "", fc.name, 0))
+            if (se.ucId.isNotBlank()) openChannelQuery("uc:" + se.ucId) else openChannel(SearchHit(se.videoId, "", se.name, 0))
         }
         b.setOnLongClickListener {
-            confirmDanger("BỎ KÊNH YÊU THÍCH?", fc.name, "Kênh sẽ bị xoá khỏi tab Kênh trong Yêu thích.") { removeFavChannel(fc.name) }
+            confirmDanger("HUỶ ĐĂNG KÝ KÊNH?", se.name, "Kênh sẽ bị xoá khỏi tab Đăng ký trong Yêu thích.", "HUỶ ĐĂNG KÝ") { removeFavChannel(se.name) }
             true
         }
         return b
@@ -2008,6 +2147,7 @@ class MainActivity : Activity(), IframeHost {
         hideFilterBar()
         if (!favMode) favFromHome = homeMode
         leaveHomeMode()
+        homeHead.visibility = View.GONE
         favMode = true
         favFooter.visibility = View.VISIBLE
         updateBackupInfo()
@@ -2230,13 +2370,15 @@ class MainActivity : Activity(), IframeHost {
         gridBox.removeAllViews()
         cardViews.clear()
         shownQuery = "\u0000fav"; shownCount = -1; shownFirst = null
-        val cols = gridCols
+        val cols = effCols()
 
         // 3 nut tab o dau trang: Danh Sach Phat | Video | Kenh
         val tabViews = ArrayList<View>()
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
-        val names = listOf("☰  Danh Sách Phát (${favPls.size})", "▶  Video (${favs.size})", "📺  Kênh (${favChannels.size})")
+        val subList = if (favTab >= 2) subscriptionList() else emptyList()
+        val subCount = if (favTab >= 2) subList.size else subscriptionList().size
+        val names = listOf("☰  Danh Sách Phát (${favPls.size})", "▶  Video (${favs.size})", "📺  Đăng ký ($subCount)")
         names.forEachIndexed { i, nm ->
             val sel = i == favTab
             val tv = lbl(nm, 24, if (sel) Color.WHITE else TXT, true, 1)
@@ -2284,16 +2426,18 @@ class MainActivity : Activity(), IframeHost {
                 }
             }
             else -> {
-                status.text = if (favChannels.isEmpty()) "Chưa có kênh yêu thích. Khi tìm kiếm, giữ OK trên video rồi chọn “Thêm kênh vào Yêu thích”."
-                else "📺 ${favChannels.size} kênh · OK: xem video của kênh · Giữ OK: bỏ kênh"
+                val shownSubs = subList.take(400)
+                status.text = if (subList.isEmpty()) "Chưa đăng ký kênh nào. Khi tìm kiếm, giữ OK trên video rồi chọn “Đăng ký kênh” (không cần đăng nhập)."
+                else "📺 ${subList.size} kênh đăng ký · OK: xem video của kênh · Giữ OK: huỷ đăng ký" +
+                    (if (subList.size > shownSubs.size) " · hiện ${shownSubs.size} kênh đầu" else "")
                 var ci = 0
-                while (ci < favChannels.size) {
+                while (ci < shownSubs.size) {
                     val row = LinearLayout(this)
                     row.orientation = LinearLayout.HORIZONTAL
                     for (k in 0 until cols) {
                         val idx = ci + k
-                        if (idx < favChannels.size) {
-                            val chip = makeChannelChip(favChannels[idx])
+                        if (idx < shownSubs.size) {
+                            val chip = makeChannelChip(shownSubs[idx])
                             content.add(chip)
                             row.addView(chip, lin(cardW, p(60), r = if (k < cols - 1) 14 else 0))
                         } else row.addView(View(this), lin(cardW, 1))
@@ -2619,14 +2763,17 @@ class MainActivity : Activity(), IframeHost {
     }
 
     /** Menu -> "Xem video kênh này": tự tải toàn bộ video của kênh (không phải tìm theo tên kênh). BACK để quay lại. */
-    private fun openChannel(h: SearchHit) {
+    private fun openChannel(h: SearchHit) = openChannelQuery("ch:" + h.videoId)
+
+    /** Mo video cua kenh theo "ch:<ma video>" hoac "uc:<ma kenh>"; BACK quay lai ket qua truoc. */
+    private fun openChannelQuery(q: String) {
         val c = core ?: return
         val cur = c.controller.search.value.query
         if (!SearchService.isSubQuery(cur)) {
             plReturn = cur.takeIf { it.isNotEmpty() }
             plReturnHome = homeMode
         }
-        tvSearch("ch:" + h.videoId)
+        tvSearch(q)
     }
 
     /** Giu OK / MENU tren mot playlist: them toan bo video (toi da 100) vao hang doi. */
@@ -3148,9 +3295,9 @@ class MainActivity : Activity(), IframeHost {
         item("🚫  Đừng gợi ý bài kiểu này") { showBlockMenu(h) }
         if (h.channel.isNotBlank() && h.kind != "playlist") {
             val fc = isFavChannel(h.channel)
-            item(if (fc) "💔  Bỏ kênh khỏi Yêu thích" else "⭐  Thêm kênh vào Yêu thích") {
+            item(if (fc) "🔕  Huỷ đăng ký kênh" else "🔔  Đăng ký kênh") {
                 if (!fc) addFavChannel(h)
-                else confirmDanger("BỎ KÊNH YÊU THÍCH?", h.channel, "Kênh sẽ bị xoá khỏi tab Kênh trong Yêu thích.", "BỎ YÊU THÍCH") { removeFavChannel(h.channel) }
+                else confirmDanger("HUỶ ĐĂNG KÝ KÊNH?", h.channel, "Kênh sẽ bị xoá khỏi tab Đăng ký trong Yêu thích.", "HUỶ ĐĂNG KÝ") { removeFavChannel(h.channel) }
             }
         }
         dlg = showSheet(body, 560)
@@ -3978,7 +4125,8 @@ class MainActivity : Activity(), IframeHost {
 
     /** Chon 1 cum tu goi y: dien vao o tim kiem roi tim ngay. */
     private fun pickQuery(q: String) {
-        stopEditing(true)
+        // Bam chip "Tim nhanh" o dau trang: KHONG cuop focus ve o tim kiem (truoc day remote bi ket, khong len lai Mix/Tim nhanh duoc)
+        if (searchEt.hasFocus() || suggestVisible) stopEditing(true)
         suppressTextWatch = true
         searchEt.setText(q)
         suppressTextWatch = false
@@ -4031,9 +4179,11 @@ class MainActivity : Activity(), IframeHost {
             addRow(suggestRow(icon, q, "", if (icon == "🕘") pin else null) { pickQuery(q) })
         }
         if (t.isEmpty()) {
+            // bang chu de xo xuong ngay duoi o nhap chu: bam la xem ngay (khong can go)
+            suggestBox.addView(buildTopicRow(), lin(-1, p(62), b = 8))
             // o tim kiem dang trong: hien cac cum da tim + bai nghe gan day de chon thay vi go
             val qs = SearchHistory.load(c.settings.sp).take(5)
-            val rec = PlayHistory.recent(3)
+            val rec = PlayHistory.recent(2)
             if (qs.isNotEmpty() || rec.isNotEmpty()) {
                 suggestBox.addView(lbl("Tìm gần đây · chọn thay vì gõ · giữ OK để ghim thành thể loại", 18, MUTED, true), lin(-2, -2, l = 8, b = 6))
             }
@@ -4042,6 +4192,18 @@ class MainActivity : Activity(), IframeHost {
                 val h = e.toHit()
                 addRow(suggestRow("🎵", h.title, h.channel) { pickVideo(h) })
             }
+            // Goi y cho ban: CUNG nguon voi trang Goi y (khong can mang, hien ngay neu da tai san)
+            val skipIds = rec.map { it.videoId }.toSet()
+            val pg = sharedForYou()
+            var fyHits = pg.peek(5, skipIds)
+            if (fyHits.isEmpty()) fyHits = HomeFeed.forYou(c.settings.sp, 5, skipIds).map { it.hit }
+            suggestBox.addView(
+                lbl("✨ Gợi ý cho bạn · OK: thêm vào hàng đợi", 18, MUTED, true),
+                lin(-2, -2, l = 8, t = 4, b = 6)
+            )
+            for (h in fyHits) addRow(suggestRow("✨", h.title, h.channel) { pickVideo(h) })
+            addRow(suggestRow("➜", "Xem tất cả gợi ý cho bạn", "") { openForYou() })
+            if (fyHits.isEmpty()) loadForYouForSuggest()
             if (qs.isNotEmpty()) {
                 addRow(suggestRow("🗑", "Xoá lịch sử tìm kiếm", "") {
                     confirmDanger("XOÁ LỊCH SỬ TÌM KIẾM?", "Các cụm đã tìm", "Danh sách gợi ý khi gõ sẽ trống.", "XOÁ") {
@@ -4092,6 +4254,68 @@ class MainActivity : Activity(), IframeHost {
         }
         suggestVisible = true
         suggestBox.visibility = View.VISIBLE
+    }
+
+    /** Chua co goi y nao: tai ngam (song song, dung chung nguon) roi ve lai bang goi y neu van dang mo va o tim trong. */
+    private fun loadForYouForSuggest() {
+        val now = SystemClock.elapsedRealtime()
+        if (hotTryAt != 0L && now - hotTryAt < 20_000L) return
+        hotTryAt = now
+        try {
+            sharedForYou().prefetch({
+                runOnUiThread {
+                    if (suggestVisible && searchEt.text.toString().isBlank() && !suggestBox.hasFocus() && dialogs == 0) renderSuggest("", null, emptyList())
+                }
+            }, 8)
+        } catch (e: Throwable) {
+            CrashLog.soft("FORYOU-SUGGEST", e)
+        }
+    }
+
+    /** Chu de de chon nhanh khi bam o tim kiem: (bieu tuong, ten, tu khoa tim; null = trang Goi y cho ban). */
+    private val TOPICS: List<Triple<String, String, String?>> = listOf(
+        Triple("✨", "Gợi ý cho bạn", null),
+        Triple("🎵", "Âm nhạc", "nhạc hay nhất hiện nay"),
+        Triple("🎮", "Game", "game gameplay hay nhất"),
+        Triple("📰", "Tin tức", "tin tức mới nhất hôm nay"),
+        Triple("⚽", "Thể thao", "thể thao bóng đá highlights"),
+        Triple("🔴", "Trực tiếp", "trực tiếp live"),
+        Triple("💄", "Làm đẹp", "làm đẹp makeup skincare"),
+        Triple("🎓", "Học tập", "học tập bài giảng kiến thức"),
+        Triple("🎬", "Phim", "phim hay review"),
+        Triple("😂", "Hài", "hài hước vui nhộn"),
+        Triple("🍳", "Nấu ăn", "nấu ăn công thức món ngon"),
+        Triple("✈", "Du lịch", "du lịch khám phá vlog"),
+        Triple("💻", "Công nghệ", "công nghệ review điện thoại máy tính"),
+        Triple("👶", "Thiếu nhi", "hoạt hình thiếu nhi"),
+        Triple("🚗", "Xe cộ", "xe ô tô xe máy review"),
+        Triple("🎙", "Podcast", "podcast hay nhất"),
+        Triple("🌿", "Thiên nhiên", "thiên nhiên động vật hoang dã"),
+        Triple("💪", "Sức khỏe", "tập thể dục yoga sức khỏe"),
+        Triple("🐶", "Thú cưng", "thú cưng chó mèo dễ thương"),
+        Triple("🧠", "Khám phá", "khám phá kiến thức thú vị")
+    )
+
+    private fun buildTopicRow(): View {
+        val hs = android.widget.HorizontalScrollView(this)
+        hs.isHorizontalScrollBarEnabled = false
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        hs.addView(row, FrameLayout.LayoutParams(-2, -2))
+        for (tp in TOPICS) {
+            val tv = lbl(tp.first + "  " + tp.second, 25, TXT, true, 1)
+            tv.tag = "sugg"
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(p(26), 0, p(26), 0)
+            val strong = tp.third == null
+            focusable(tv, box(if (strong) 0x55FF1744 else BTN, 28, 2, if (strong) RED else BTN_BORDER), box(FOCUS_CARD, 28, 4, CYAN))
+            tv.setOnClickListener {
+                val q = tp.third
+                if (q == null) openForYou() else pickQuery(q)
+            }
+            row.addView(tv, lin(-2, p(56), r = 12))
+        }
+        return hs
     }
 
     private val PHRASES = listOf("nhạc", "remix", "karaoke", "lyrics", "beat", "mới nhất", "không lời", "playlist")
@@ -4149,10 +4373,12 @@ class MainActivity : Activity(), IframeHost {
                     val l = QuickChips.load(c.settings.sp)
                     l.removeAll { it.name == qc.name && it.q == qc.q }
                     QuickChips.save(c.settings.sp, l)
+                    ensureHomeHead()
                     if (homeMode) renderHome()
                 },
                 Pair("↺  Khôi phục chip mặc định") {
                     QuickChips.reset(c.settings.sp)
+                    ensureHomeHead()
                     if (homeMode) renderHome()
                 }
             )
@@ -4169,6 +4395,7 @@ class MainActivity : Activity(), IframeHost {
                     val l = QuickChips.load(c.settings.sp)
                     if (l.none { it.q.equals(q, true) }) l.add(Quick(Cats.clean(q, 24), q))
                     QuickChips.save(c.settings.sp, l)
+                    ensureHomeHead()
                     if (homeMode) renderHome()
                 }
             )
@@ -4223,6 +4450,10 @@ class MainActivity : Activity(), IframeHost {
     private fun leaveHomeMode() {
         if (!homeMode) return
         homeMode = false
+        homeForYouOnly = false
+        homePager = null
+        homeRelBox = null
+        homeMore = null
         homeJob?.cancel()
         homeToken++
         shownQuery = ""; shownCount = 0; shownFirst = null
@@ -4230,13 +4461,137 @@ class MainActivity : Activity(), IframeHost {
         cardViews.clear()
     }
 
-    private fun showHome() {
+    /** Dau trang co dinh: nut "Mix cua toi" + hang chip "Tim nhanh" (chu to). Chi ve lai khi danh sach chip doi. */
+    private fun ensureHomeHead() {
+        val c = core ?: return
+        if (!::homeHead.isInitialized) return
+        val sp = c.settings.sp
+        val ordered = TimeHabits.order(sp, QuickChips.load(sp))
+        val quick = ordered.first
+        val promoted = ordered.second
+        val sig = quick.joinToString("|") { it.name + "=" + it.q } + "#" + promoted.joinToString(",")
+        if (sig == homeHeadSig && homeHead.childCount > 0) return
+        homeHeadSig = sig
+        val hadFocus = homeHead.hasFocus()
+        // nho chip dang chon (theo ten) de dung lai dung chip do sau khi hang chip doi thu tu (khong nhay ve Mix)
+        val focusedName = (currentFocus?.takeIf { homeChips.contains(it) }?.tag as? String)
+        val focusedMix = currentFocus != null && currentFocus === homeHeadMix
+        val focusedFy = currentFocus != null && currentFocus === homeHeadFy
+        homeHead.removeAllViews()
+        homeChips.clear()
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        val mixHome = lbl("🔀  Mix của tôi · phát ngẫu nhiên các bài hay nghe", 26, Color.WHITE, true, 1)
+        mixHome.gravity = Gravity.CENTER
+        mixHome.setPadding(p(12), 0, p(12), 0)
+        focusable(mixHome, box(0xFF5E35B1.toInt(), 24), box(0xFF5E35B1.toInt(), 24, 4, CYAN))
+        mixHome.setOnClickListener { playMyMix() }
+        top.addView(mixHome, lin(0, p(64), 1f))
+        // Nut Goi y cho ban (ben phai Mix cua toi): bam la nhay toi phan goi y
+        val fyHome = lbl("✨  Gợi ý cho bạn", 26, Color.WHITE, true, 1)
+        fyHome.gravity = Gravity.CENTER
+        fyHome.setPadding(p(24), 0, p(24), 0)
+        focusable(fyHome, box(0xFFC62828.toInt(), 24), box(0xFFC62828.toInt(), 24, 4, CYAN))
+        fyHome.setOnClickListener { openForYou() }
+        top.addView(fyHome, lin(-2, p(64), l = 12))
+        homeHead.addView(top, lin(-1, p(64), t = 6, b = 10))
+        homeHeadMix = mixHome
+        homeHeadFy = fyHome
+        val sc2 = android.widget.HorizontalScrollView(this)
+        sc2.isHorizontalScrollBarEnabled = false
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        sc2.addView(r, FrameLayout.LayoutParams(-2, -2))
+        fun chip(name: String, text: String, onLong: (() -> Unit)?, onOk: () -> Unit) {
+            val tv = lbl(text, 28, TXT, true, 1)
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(p(28), 0, p(28), 0)
+            tv.maxWidth = p(520)
+            tv.tag = name
+            focusable(tv, box(PANEL, 28, 2, BORDER), box(FOCUS_CARD, 28, 4, CYAN))
+            tv.setOnClickListener { onOk() }
+            if (onLong != null) tv.setOnLongClickListener { onLong(); true }
+            r.addView(tv, lin(-2, p(64), r = 14))
+            homeChips.add(tv)
+        }
+        for (qc in quick) chip(qc.name, (if (qc.name in promoted) "🕒  " else "⚡  ") + qc.name, { showQuickMenu(qc) }) { pickQuery(qc.q) }
+        if (quick.isEmpty()) chip("\u0000reset", "↺  Khôi phục Tìm nhanh", null) {
+            QuickChips.reset(sp)
+            ensureHomeHead()
+            if (homeMode) renderHome()
+        }
+        homeHead.addView(sc2, lin(-1, p(76), b = 6))
+        if (hadFocus) {
+            val tgt: View = when {
+                focusedMix -> mixHome
+                focusedFy -> fyHome
+                focusedName != null -> homeChips.firstOrNull { it.tag == focusedName } ?: mixHome
+                else -> mixHome
+            }
+            tgt.post { tgt.requestFocus() }
+        }
+    }
+
+    /** Chip "Gợi ý cho bạn" trong bảng tìm kiếm: trang riêng chỉ có danh sách gợi ý, cuộn mãi không hết. */
+    private fun showForYou() {
+        stopEditing(false)
+        showHome(forYouOnly = true)
+    }
+
+    /** Nguon goi y dung chung (tao lai sau 20 phut hoac khi lam moi / xoa lich su). */
+    private fun sharedForYou(): HomeFeed.ForYouPager {
+        val c = core
+        val cur = forYouPager
+        if (cur != null && SystemClock.elapsedRealtime() - forYouAtRt < 20 * 60_000L) return cur
+        val sp = c!!.settings.sp
+        val np = HomeFeed.ForYouPager(sp, ArrayList(favChannels))
+        forYouPager = np
+        forYouAtRt = SystemClock.elapsedRealtime()
+        return np
+    }
+    private var forYouAtRt = 0L
+
+    private fun resetForYou() {
+        forYouPager = null
+        forYouAtRt = 0L
+    }
+
+    /** Tai san goi y ngam (khong cho UI) de luc bam vao la co ngay. */
+    private fun warmForYou() {
+        if (core == null) return
+        try { sharedForYou().prefetch(null) } catch (e: Throwable) { CrashLog.soft("FORYOU-WARM", e) }
+    }
+
+    /**
+     * MOT cach vao \"Goi y cho ban\" cho moi cho (chip Goi y trong bang tim kiem, nut ben phai Mix cua toi o dau trang va o hang nut tron):
+     * dang o Trang chu thi nhay thang toi phan goi y; o cho khac thi mo trang Goi y.
+     */
+    private fun openForYou() {
+        if (core == null) return
+        hideSuggest()
+        if (homeMode) jumpToForYou() else showForYou()
+    }
+
+    private fun jumpToForYou() {
+        val lab = homeRelLabel ?: return
+        val box = homeRelBox
+        stopEditing(false)
+        gridScroll.post {
+            gridScroll.scrollTo(0, if (homeForYouOnly) 0 else maxOf(0, lab.top - p(4)))
+            val first = (box?.getChildAt(0) as? ViewGroup)?.getChildAt(0)
+            val tgt: View? = if (first != null && first.isFocusable) first else homeMoreBtn
+            tgt?.requestFocus()
+        }
+    }
+
+    private fun showHome(forYouOnly: Boolean = false) {
         val c = core ?: return
         searchJob?.cancel()
         hideSuggest()
         hideFilterBar()
         if (favMode) leaveFavMode()
         homeMode = true
+        homeForYouOnly = forYouOnly
         homeSearchQuery = c.controller.search.value.query
         selCat = -1
         renderCats()
@@ -4257,28 +4612,30 @@ class MainActivity : Activity(), IframeHost {
         cardViews.clear()
         moreView = null
         shownQuery = "\u0000home"; shownCount = -1; shownFirst = null
-        status.text = "Trang chủ · OK: thêm vào hàng đợi · giữ OK: menu"
-        val cols = gridCols
+        status.text = if (homeForYouOnly) "Gợi ý cho bạn · OK: thêm vào hàng đợi · giữ OK: menu · cuộn xuống xem tiếp, không giới hạn"
+            else "Trang chủ · OK: thêm vào hàng đợi · giữ OK: menu"
+        val cols = effCols()
         var idx = 0
         val shownIds = HashSet<String>()
         var firstChip: View? = null
 
-        fun fillRows(box: LinearLayout, hits: List<SearchHit>) {
+        fun fillRows(box: LinearLayout, hits: List<SearchHit>, nCols: Int = cols) {
+            val cw = calcCardWFor(nCols)
             var i = 0
             while (i < hits.size) {
                 val row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
-                for (k in 0 until cols) {
+                for (k in 0 until nCols) {
                     val j = i + k
                     if (j < hits.size) {
-                        val cv = makeCard(hits[j], idx)
+                        val cv = makeCard(hits[j], idx, nCols)
                         idx++
-                        row.addView(cv, lin(cardW, -2, r = if (k < cols - 1) 14 else 0))
+                        row.addView(cv, lin(cw, -2, r = if (k < nCols - 1) 14 else 0))
                         cardViews.add(cv)
-                    } else row.addView(View(this), lin(cardW, 1))
+                    } else row.addView(View(this), lin(cw, 1))
                 }
                 box.addView(row, lin(-1, -2, b = 14))
-                i += cols
+                i += nCols
             }
         }
 
@@ -4300,55 +4657,12 @@ class MainActivity : Activity(), IframeHost {
             return Pair(lab, box)
         }
 
-        val mixHome = lbl("🔀  Mix của tôi · phát ngẫu nhiên các bài hay nghe, không cần gõ", 26, Color.WHITE, true, 1)
-        mixHome.gravity = Gravity.CENTER
-        focusable(mixHome, box(0xFF5E35B1.toInt(), 24), box(0xFF5E35B1.toInt(), 24, 4, CYAN))
-        mixHome.setOnClickListener { playMyMix() }
-        gridBox.addView(mixHome, lin(-1, p(72), b = 12))
-        firstChip = mixHome
+        ensureHomeHead()
+        homeHead.visibility = View.VISIBLE
+        firstChip = homeHeadMix
 
-        // Hang chip "Tim nhanh" (sua/xoa duoc). The loai hay tim vao khung gio nay (sang/chieu/toi/khuya) duoc day len dau, co dau 🕒.
-        val ordered = TimeHabits.order(sp, QuickChips.load(sp))
-        val quick = ordered.first
-        val promoted = ordered.second
-        fun newChipRow(): Pair<android.widget.HorizontalScrollView, LinearLayout> {
-            val sc2 = android.widget.HorizontalScrollView(this)
-            sc2.isHorizontalScrollBarEnabled = false
-            val r = LinearLayout(this)
-            r.orientation = LinearLayout.HORIZONTAL
-            sc2.addView(r, FrameLayout.LayoutParams(-2, -2))
-            return Pair(sc2, r)
-        }
-        fun chip(rowBox: LinearLayout, text: String, onLong: (() -> Unit)?, onOk: () -> Unit) {
-            val tv = lbl(text, 22, TXT, true, 1)
-            tv.gravity = Gravity.CENTER
-            tv.setPadding(p(22), 0, p(22), 0)
-            tv.maxWidth = p(420)
-            focusable(tv, box(PANEL, 28, 2, BORDER), box(FOCUS_CARD, 28, 4, CYAN))
-            tv.setOnClickListener { onOk() }
-            if (onLong != null) tv.setOnLongClickListener { onLong(); true }
-            rowBox.addView(tv, lin(-2, p(52), r = 12))
-            if (firstChip == null) firstChip = tv
-        }
-        val quickRow = newChipRow()
-        for (qc in quick) chip(quickRow.second, (if (qc.name in promoted) "🕒  " else "⚡  ") + qc.name, { showQuickMenu(qc) }) { pickQuery(qc.q) }
-        if (quick.isEmpty()) chip(quickRow.second, "↺  Khôi phục Tìm nhanh", null) {
-            QuickChips.reset(sp)
-            renderHome()
-        }
-        gridBox.addView(quickRow.first, lin(-1, p(60), b = 12))
-
-        // Hang "Tim lai": 5 cum da tim gan day hoac tim nhieu nhat, OK la tim lai. Giu OK de ghim / them vao Tim nhanh.
-        val recall = QueryStats.recall(sp, 5)
-        if (recall.isNotEmpty()) {
-            val rLab = lbl("🔁  Tìm lại", 26, TXT, true, 1)
-            rLab.setPadding(p(8), 0, 0, 0)
-            gridBox.addView(rLab, lin(-1, -2, t = 2, b = 6))
-            val recallRow = newChipRow()
-            for (q in recall) chip(recallRow.second, q, { showQueryChipMenu(q) }) { pickQuery(q) }
-            gridBox.addView(recallRow.first, lin(-1, p(60), b = 12))
-        }
-
+        val favChSnap = ArrayList(favChannels)
+        if (!homeForYouOnly) {
         // Hang o tron: ca si / kenh hay nghe (tu lich su nghe + kenh yeu thich)
         val chans = ArrayList<Pair<String, String>>()
         val seenCh = HashSet<String>()
@@ -4379,32 +4693,10 @@ class MainActivity : Activity(), IframeHost {
             for (h in hits) shownIds.add(h.videoId)
             fillRows(section("🔥  Nghe nhiều nhất").second, hits)
         }
-        val favShow = favs.filter { it.videoId !in shownIds }.take(cols * 2)
-        if (favShow.isNotEmpty()) {
-            for (h in favShow) shownIds.add(h.videoId)
-            fillRows(section("❤  Video yêu thích").second, favShow)
-        }
-
-        val favChSnap = ArrayList(favChannels)
-        val feedTitle = "🆕  Bài mới từ kênh bạn thích"
-        val relTitle = "✨  Gợi ý cho bạn"
+        val feedTitle = "🆕  Bài mới từ kênh bạn đăng ký"
         val feedSec = section(feedTitle)
-        val relSec = section(relTitle)
         val hasFeed = HomeFeed.hasFeedSources(sp, favChSnap)
-        val hasRel = PlayHistory.size() > 0
         if (!hasFeed) hideSection(feedSec)
-        if (!hasRel) hideSection(relSec)
-
-        if (recent.isEmpty() && favShow.isEmpty() && !hasFeed) {
-            gridBox.addView(
-                lbl(
-                    "Chưa có gì ở đây. Nghe vài bài, thả tim bài thích, hoặc nhập lịch sử YouTube bằng nút bên dưới. " +
-                        "Trang chủ sẽ tự gợi ý nhạc bạn hay nghe, không cần đăng nhập.",
-                    24, MUTED, false, 4
-                ),
-                lin(-1, -2, l = 8, t = 12, b = 16)
-            )
-        }
 
         // Nut cuoi trang
         fun footBtn(text: String, act: () -> Unit): TextView {
@@ -4419,12 +4711,14 @@ class MainActivity : Activity(), IframeHost {
         foot.addView(footBtn("📥  Nhập lịch sử YouTube") { pickTakeout() }, lin(0, p(60), 1f, r = 12))
         foot.addView(footBtn("↻  Làm mới") {
             HomeFeed.clearCache(sp)
+            resetForYou()
             renderHome()
         }, lin(0, p(60), 1f, r = 12))
         foot.addView(footBtn("🗑  Xoá lịch sử nghe") {
             confirmDanger("XOÁ LỊCH SỬ NGHE?", "Nghe gần đây & nghe nhiều", "Không ảnh hưởng Yêu thích và danh sách phát đã lưu.", "XOÁ") {
                 PlayHistory.clear()
                 HomeFeed.clearCache(sp)
+                resetForYou()
                 toast("Đã xoá lịch sử nghe")
                 if (homeMode) renderHome()
             }
@@ -4488,22 +4782,80 @@ class MainActivity : Activity(), IframeHost {
                     if (token == homeToken && feedSec.second.childCount == 0) hideSection(feedSec)
                 }
             }
-            if (hasRel) launch {
-                try {
-                    loadSection(relSec, relTitle, HomeFeed.cachedRelated(sp), cols * 2) { onPart ->
-                        HomeFeed.buildRelated(sp, onPart)
+        }
+        }
+
+        // ---- "Goi y cho ban": danh sach KHONG GIOI HAN, MOT nguon dung chung (ForYouPager), thumbnail to ----
+        val fyCols = forYouCols()
+        val relTitle = "✨  Gợi ý cho bạn · video hot, kênh đăng ký, bài hay xem · cuộn xuống xem mãi"
+        val relSec = section(relTitle)
+        homeRelBox = relSec.second
+        homeRelLabel = relSec.first
+        val pager = sharedForYou()
+        pager.markSeen(shownIds)
+        homePager = pager
+        var pending = ArrayList<SearchHit>()
+        var relLoading = false
+        // nut "Tai them" ngay duoi danh sach: toi day (hoac bam OK) la tu tai them, khong bao gio het
+        val moreBtn = lbl("⬇  Tải thêm video", 26, TXT, true, 1)
+        moreBtn.gravity = Gravity.CENTER
+        focusable(moreBtn, box(PANEL, 24, 2, BORDER), box(FOCUS_CARD, 24, 4, CYAN))
+        moreBtn.setOnClickListener { homeMore?.invoke() }
+        moreBtn.setOnFocusChangeListener { _, f -> if (f) homeMore?.invoke() }
+        gridBox.addView(moreBtn, lin(-1, p(64), t = 4, b = 12))
+        homeMoreBtn = moreBtn
+        fun appendRel(hits: List<SearchHit>, flush: Boolean) {
+            val all = ArrayList<SearchHit>(pending)
+            all.addAll(hits)
+            val take = if (flush) all.size else (all.size / fyCols) * fyCols
+            if (take > 0) fillRows(relSec.second, ArrayList(all.subList(0, take)), fyCols)
+            pending = ArrayList(all.subList(take, all.size))
+        }
+        val loadMore: () -> Unit = {
+            if (!relLoading && token == homeToken) {
+                relLoading = true
+                relSec.first.text = "$relTitle · đang tải thêm…"
+                moreBtn.text = "⏳  Đang tải thêm…"
+                scope.launch {
+                    val hits: List<SearchHit> = try {
+                        withContext(Dispatchers.IO) { pager.next(fyCols * 3) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        CrashLog.soft("HOME-REL", e)
+                        emptyList()
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    CrashLog.soft("HOME-REL", e)
-                    if (token == homeToken && relSec.second.childCount == 0) hideSection(relSec)
+                    if (token != homeToken) return@launch
+                    relLoading = false
+                    relSec.first.text = relTitle
+                    moreBtn.text = "⬇  Tải thêm video"
+                    val rowsBefore = relSec.second.childCount
+                    appendRel(hits, hits.isEmpty())
+                    if (moreBtn.hasFocus() && relSec.second.childCount > rowsBefore) {
+                        // dang dung o nut "Tai them" -> nhay toi bai moi dau tien
+                        (relSec.second.getChildAt(rowsBefore) as? ViewGroup)?.getChildAt(0)?.requestFocus()
+                    }
+                    if (hits.isEmpty() && relSec.second.childCount == 0) {
+                        relSec.first.text = "✨  Gợi ý cho bạn · chưa tải được, bấm OK ở nút Tải thêm để thử lại"
+                    }
+                    // chua them duoc hang nao (con le) hoac man hinh chua day thi tai tiep ngay
+                    if (hits.isNotEmpty() && (relSec.second.childCount == rowsBefore || relSec.second.childCount < 3)) homeMore?.invoke()
                 }
             }
         }
+        homeMore = loadMore
+        // ve lai NGAY cac video da hien truoc do (doi trang qua lai khong phai tai lai), roi moi tai them
+        val replay = pager.deliveredSnapshot().filter { it.videoId !in shownIds && !Blocked.isBlocked(it) }.take(30)
+        if (replay.isNotEmpty()) appendRel(replay, false)
+        else HomeFeed.cachedRelated(sp)?.let { cached ->
+            val l = pager.adopt(cached.hits)
+            if (l.isNotEmpty()) appendRel(l, false)
+        }
+        loadMore()
 
-        if (!fullscreen) {
-            val target: View? = cardViews.firstOrNull() ?: firstChip
+        // vua bam Trang chu: con tro nam tren "Mix cua toi"
+        if (!fullscreen && !holdingQueueBtn()) {
+            val target: View? = firstChip
             target?.post { target.requestFocus() }
         }
     }
@@ -4592,6 +4944,14 @@ class MainActivity : Activity(), IframeHost {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) blackoutOff()
             return true
         }
+        if (e.action == KeyEvent.ACTION_DOWN && (e.keyCode == KeyEvent.KEYCODE_DPAD_UP || e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
+            !fullscreen && dialogs == 0 && !isBlackout()
+        ) {
+            if (navTopZone(e.keyCode == KeyEvent.KEYCODE_DPAD_UP)) {
+                lastControlAt = SystemClock.elapsedRealtime()
+                return true
+            }
+        }
         if (e.action == KeyEvent.ACTION_DOWN && e.keyCode == KeyEvent.KEYCODE_DPAD_UP && !fullscreen && dialogs == 0) {
             val f = currentFocus
             if (f != null && (f.tag is CardTag || f === moreView)) {
@@ -4612,6 +4972,74 @@ class MainActivity : Activity(), IframeHost {
             }
         }
         return super.dispatchKeyEvent(e)
+    }
+
+    // ---- Di chuyen remote chinh xac giua: Mix / Goi y -> chip Tim nhanh -> chip loc (goi y tim kiem) -> luoi ket qua ----
+
+    private fun onScreenFocusable(v: View): Boolean {
+        if (!v.isShown || !v.isFocusable || v.width <= 0) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return loc[0] + v.width > 0 && loc[0] < resources.displayMetrics.widthPixels
+    }
+
+    private fun xCenter(v: View): Int {
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return loc[0] + v.width / 2
+    }
+
+    private fun nearestX(from: View, list: List<View>): View? =
+        list.filter { onScreenFocusable(it) }.minByOrNull { Math.abs(xCenter(it) - xCenter(from)) }
+
+    private fun filterChipViews(): List<View> =
+        if (::filterScroll.isInitialized && filterScroll.visibility == View.VISIBLE)
+            (0 until filterRow.childCount).map { filterRow.getChildAt(it) }.filter { it.visibility == View.VISIBLE }
+        else emptyList()
+
+    private fun homeHeadShown(): Boolean = ::homeHead.isInitialized && homeHead.visibility == View.VISIBLE && homeHead.childCount > 0
+
+    private fun headButtons(): List<View> = listOfNotNull(homeHeadMix, homeHeadFy)
+
+    /**
+     * Phim ↑/↓ o vung dau trang. Tra ve true neu da tu chuyen focus. Truoc day sau khi bam chip Tim nhanh, remote khong len lai duoc
+     * Mix cua toi / Tim nhanh (bi nhay vao thanh tim kiem hoac ket), nay chuyen focus theo thu tu co dinh, khong phu thuoc cach Android doan.
+     */
+    private fun navTopZone(up: Boolean): Boolean {
+        val f = currentFocus ?: return false
+        if (searchEt.hasFocus() || suggestVisible && (f.parent === suggestBox || f.tag == "sugg")) return false
+        val fChips = filterChipViews()
+        val head = homeHeadShown()
+        val inGrid = isInResultArea(f)
+        val target: View? = when {
+            !up && suggestVisible && barFocus.indexOf(f) in 1..3 -> {
+                // vua vao o tim kiem, bang chip + goi y hien ra: ↓ xuong thang hang chip dau tien (roi tiep tuc ↓ chon cac goi y ben duoi)
+                val l = ArrayList<View>()
+                suggestBox.addFocusables(l, View.FOCUS_DOWN)
+                val vis = l.filter { it.isShown && it.width > 0 }
+                val topY = vis.minOfOrNull { v -> val loc = IntArray(2); v.getLocationOnScreen(loc); loc[1] }
+                val first = vis.filter { v -> val loc = IntArray(2); v.getLocationOnScreen(loc); loc[1] == topY }
+                nearestX(f, first) ?: first.firstOrNull()
+            }
+            up && (inGrid || f === moreView) -> {
+                val nx = f.focusSearch(View.FOCUS_UP)
+                if (nx != null && (nx === f || isInResultArea(nx))) null
+                else nearestX(f, fChips) ?: if (head) nearestX(f, homeChips) ?: homeHeadMix else null
+            }
+            up && fChips.contains(f) -> if (head) nearestX(f, homeChips) ?: homeHeadMix else null
+            up && homeChips.contains(f) -> nearestX(f, headButtons()) ?: homeHeadMix
+            !up && headButtons().contains(f) -> nearestX(f, homeChips)
+            !up && homeChips.contains(f) -> when {
+                homeMode -> null // Trang chu: de Android chon (hang ca si / bai nghe gan day)
+                fChips.isNotEmpty() -> nearestX(f, fChips)
+                else -> nearestX(f, cardViews.take(maxOf(1, effCols()))) ?: cardViews.firstOrNull()
+            }
+            !up && fChips.contains(f) -> nearestX(f, cardViews.take(maxOf(1, effCols()))) ?: cardViews.firstOrNull()
+            else -> null
+        }
+        if (target == null || target === f) return false
+        target.requestFocus()
+        return true
     }
 
     /** Phim phong to video ngay lap tuc (nhan lan nua thi thu nho vi moi phim deu thu nho). */

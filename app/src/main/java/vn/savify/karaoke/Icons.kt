@@ -190,6 +190,13 @@ class IconView(ctx: Context, var kind: String, var color: Int = Color.WHITE) : V
                     c.drawLine(x1, y1, x2, y2, line)
                 }
             }
+            "queue", "queue_off" -> {
+                c.drawLine(3f, 6f, 15f, 6f, line)
+                c.drawLine(3f, 12f, 15f, 12f, line)
+                c.drawLine(3f, 18f, 10f, 18f, line)
+                tri(c, 15f, 13.5f, 15f, 21.5f, 21.5f, 17.5f)
+                if (kind == "queue_off") c.drawLine(4f, 20.5f, 20f, 3.5f, line)
+            }
             "power" -> {
                 val a = Path()
                 a.addArc(RectF(4.5f, 4.5f, 19.5f, 19.5f), -60f, 300f)

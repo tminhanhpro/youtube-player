@@ -487,6 +487,38 @@ object SearchService {
         }
     }
 
+    /**
+     * Video dang hot (Thinh hanh) tren YouTube, khong can dang nhap. Thu kenh Thinh hanh cua NewPipe truoc;
+     * neu khong dung duoc thi tim \"nhac hot\" de van co goi y. Loi -> danh sach rong. Goi tu luong IO.
+     */
+    fun trending(max: Int): List<SearchHit> {
+        val out = ArrayList<SearchHit>()
+        try {
+            guard {
+                Np.init()
+                val ex = ServiceList.YouTube.kioskList.getDefaultKioskExtractor()
+                ex.fetchPage()
+                for (x in ex.initialPage.items) {
+                    val h = toHit(x) ?: continue
+                    if (h.kind == "video" && !Blocked.isBlocked(h) && out.none { o -> o.videoId == h.videoId }) out.add(h)
+                    if (out.size >= max) break
+                }
+            }
+        } catch (e: Throwable) {
+            CrashLog.soft("TRENDING", e)
+        }
+        if (out.isEmpty()) {
+            try {
+                for (h in search("nhạc hot nhất hiện nay", 0, false).first) {
+                    if (h.kind == "video" && !Blocked.isBlocked(h) && out.none { o -> o.videoId == h.videoId }) out.add(h)
+                    if (out.size >= max) break
+                }
+            } catch (e: Throwable) {
+            }
+        }
+        return out
+    }
+
     /** Lay toi da [max] video cua mot playlist (de them ca danh sach vao hang doi). */
     fun playlistVideos(id: String, max: Int): List<SearchHit> {
         val out = ArrayList<SearchHit>()
@@ -505,13 +537,16 @@ object SearchService {
         val low = q.lowercase()
         if (!isSubQuery(q) && karaoke && !low.contains("karaoke") && !low.contains("beat")) q += " karaoke"
         val key = q
-        val s = synchronized(cache) {
-            var e = cache[key]
-            if (e == null || System.currentTimeMillis() - e.created > 5 * 60_000) {
-                e = Sess(newExtractor(q))
-                cache[key] = e
+        // Tao extractor NGOAI khoa chung: voi "ch:"/"uc:" no goi mang (vai giay) - giu khoa se chan moi tim kiem/goi y khac
+        val alive = synchronized(cache) {
+            cache[key]?.takeIf { System.currentTimeMillis() - it.created <= 5 * 60_000 }
+        }
+        val s = alive ?: run {
+            val fresh = Sess(newExtractor(q))
+            synchronized(cache) {
+                val e = cache[key]
+                if (e != null && System.currentTimeMillis() - e.created <= 5 * 60_000) e else { cache[key] = fresh; fresh }
             }
-            e
         }
         synchronized(s) {
             while (s.pages.size <= page && !s.done) {

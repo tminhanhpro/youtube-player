@@ -22,7 +22,7 @@ object Img {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
-    private val pool = Executors.newFixedThreadPool(4)
+    private val pool = Executors.newFixedThreadPool(6)
     private val ui = Handler(Looper.getMainLooper())
 
     fun load(v: ImageView, url: String) {
@@ -34,6 +34,7 @@ object Img {
         }
         v.setImageDrawable(null)
         pool.execute {
+            if (v.tag != url) return@execute // o nay da doi anh khac (cuon/ve lai) -> khong tai nua
             try {
                 val rq = Request.Builder().url(url).build()
                 client.newCall(rq).execute().use { r ->
