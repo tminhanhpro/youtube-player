@@ -4180,7 +4180,7 @@ class MainActivity : Activity(), IframeHost {
         }
         if (t.isEmpty()) {
             // bang chu de xo xuong ngay duoi o nhap chu: bam la xem ngay (khong can go)
-            suggestBox.addView(buildTopicRow(), lin(-1, p(62), b = 8))
+            suggestBox.addView(buildTopicRow(), lin(-1, -2, b = 4))
             // o tim kiem dang trong: hien cac cum da tim + bai nghe gan day de chon thay vi go
             val qs = SearchHistory.load(c.settings.sp).take(5)
             val rec = PlayHistory.recent(2)
@@ -4296,12 +4296,9 @@ class MainActivity : Activity(), IframeHost {
         Triple("🧠", "Khám phá", "khám phá kiến thức thú vị")
     )
 
+    /** Cac chip chu de: tu xuong hang 2, hang 3... khi het cho (khong con nam an tren 1 hang cuon ngang). */
     private fun buildTopicRow(): View {
-        val hs = android.widget.HorizontalScrollView(this)
-        hs.isHorizontalScrollBarEnabled = false
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        hs.addView(row, FrameLayout.LayoutParams(-2, -2))
+        val flow = FlowLayout(this)
         for (tp in TOPICS) {
             val tv = lbl(tp.first + "  " + tp.second, 25, TXT, true, 1)
             tv.tag = "sugg"
@@ -4313,9 +4310,9 @@ class MainActivity : Activity(), IframeHost {
                 val q = tp.third
                 if (q == null) openForYou() else pickQuery(q)
             }
-            row.addView(tv, lin(-2, p(56), r = 12))
+            flow.addView(tv, lin(-2, p(56), r = 12, b = 10))
         }
-        return hs
+        return flow
     }
 
     private val PHRASES = listOf("nhạc", "remix", "karaoke", "lyrics", "beat", "mới nhất", "không lời", "playlist")
