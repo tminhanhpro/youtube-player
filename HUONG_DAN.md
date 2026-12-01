@@ -6,7 +6,7 @@ Cách build/cài đặt giống hệt app karaoke: đưa toàn bộ thư mục l
 **Lưu ý:** app không tự build khi đẩy code lên GitHub; vào Actions → Build APK → Run workflow để build.
 
 ## Giao diện TV (bố cục mới)
-- **Thanh trên cùng**: logo + tên app, trạng thái remote, 3 nút tròn **Yêu thích** (hồng), **Nhạc trong máy** (xanh lá), **Tải sẵn về máy** (xanh ngọc, hiện số bài đang tải); bên phải: nút **QR** (mở hộp mã QR kết nối remote), nút **Cài đặt**, nút **Sáng/Tối** (mặt trời/mặt trăng, ngay bên phải nút Cài đặt; bấm để đổi giao diện sáng ↔ tối, được nhớ lại), Wi-Fi, đồng hồ. **Bấm vào logo** (góc trái) từ Yêu thích / danh sách phát để quay về trang tìm kiếm cũ.
+- **Thanh trên cùng**: logo + tên app + nhãn MUSIC TV; **khoảng trống giữa MUSIC TV và nút QR là dòng trạng thái** (“Kết quả cho …”, “Trang chủ · …”, hướng dẫn); bên phải: nút **QR** (có chấm tròn: xám = chờ điện thoại, xanh = đã kết nối; dòng “Chờ điện thoại kết nối / Remote Đã Kết Nối” nằm trong hộp thoại QR) (mở hộp mã QR kết nối remote), nút **Cài đặt**, nút **Sáng/Tối** (mặt trời/mặt trăng, ngay bên phải nút Cài đặt; bấm để đổi giao diện sáng ↔ tối, được nhớ lại), Wi-Fi, đồng hồ. **Bấm vào logo** (góc trái) từ Yêu thích / danh sách phát để quay về trang tìm kiếm cũ.
 - **Hàng tìm kiếm**: micro, ô tìm + nút **XOÁ** (xoá hết chữ trong ô tìm, nằm bên trái nút TÌM) + nút **TÌM** + nút **Danh Mục ▾** (mở danh sách thể loại; giữ OK hoặc nút Xoá để xoá thể loại, có nút tạo thể loại mới), nút **Karaoke**.
 - **Trái**: lưới kết quả (mặc định 2 bài/hàng; Cài đặt → "Số bài mỗi hàng kết quả" xoay vòng 1 → 2 → 3 → 4). Mỗi bài có nút tải xuống ở góc ảnh.
 - **Giữa**: **HÀNG ĐỢI TIẾP THEO** — mỗi bài có 5 nút: Phát ngay, **Yêu thích** (❤ hồng = đã yêu thích, bấm lại để bỏ), Lên, Xuống, Xoá; chân khung có tổng thời gian và nút **Dán Link** (thêm bài từ link YouTube).
@@ -115,3 +115,49 @@ Thanh tiến trình ở khung ĐANG PHÁT giờ là thanh trượt chọn đư�
 - **Sau khi cài lại app:** mở app → app tự nạp lại các bản backup tìm thấy trong thư mục trên → vào Yêu thích → **Backup Center** (hoặc nút Khôi phục) để khôi phục. Nếu app hỏi quyền lưu trữ thì bấm Cho phép.
 - Xoá một bản trong Backup Center sẽ xoá luôn bản sao ngoài (để lần sau không tự nạp lại).
 - Lưu ý: nếu muốn chắc chắn, có thể chép thư mục `Tải xuống/YoutubePlayer-Backup` ra USB/điện thoại. Việc thấy lại file sau khi cài lại phụ thuộc phiên bản Android của box (chưa kiểm tra được trên máy thật).
+
+## Trang chủ, gợi ý khi gõ, nhập lịch sử YouTube (không cần đăng nhập)
+App không đăng nhập tài khoản YouTube nên không đọc được lịch sử xem của tài khoản. Thay vào đó app **tự nhớ trên TV** những gì bạn nghe.
+
+### Trang chủ 🏠 (nút 🏠 trên thanh trên, hoặc bấm logo)
+- Mở app là vào Trang chủ (nếu đã có lịch sử/yêu thích; lần đầu thì vào thể loại đầu tiên như cũ).
+- Hàng chip: các cụm đã tìm gần đây 🕘 và kênh hay nghe 📺 (OK = tìm / xem video của kênh, BACK quay về Trang chủ).
+- **Nghe gần đây**, **Nghe nhiều nhất** (từ 2 lần nghe), **Video yêu thích**.
+- **Bài mới từ kênh bạn thích**: video mới của kênh yêu thích, kênh nghe nhiều và kênh đã đăng ký (nhập từ Takeout). Tải ngầm, lưu tạm 3 giờ; bỏ qua bài đã nghe.
+- **Gợi ý cho bạn**: video liên quan tới vài bài bạn hay nghe.
+- Nút cuối trang: *Nhập lịch sử YouTube*, *Làm mới*, *Xoá lịch sử nghe*.
+- Một bài được ghi vào lịch sử khi bạn chọn bài đó và nghe được từ 20 giây (bài tự phát lúc hàng đợi trống không tính). Lịch sử lưu ở `files/play_history.json` của app.
+
+### Gợi ý khi gõ
+- Bấm OK vào ô tìm kiếm: nếu ô trống sẽ hiện ngay **các cụm đã tìm + bài nghe gần đây** để chọn, khỏi gõ.
+- Gõ từ 2 chữ: hiện gợi ý trong máy (bài đã nghe, bài yêu thích, cụm đã tìm) và gợi ý của YouTube.
+- **Gõ chữ cái đầu**: gõ `ltv` ra “Lạc Trôi – …” nếu bài đó đã nghe hoặc đã yêu thích (không cần gõ dấu).
+- Dùng remote: gõ xong bấm **BACK** để đóng bàn phím rồi bấm **↓** để chọn gợi ý, **OK** để tìm (bài trong máy: OK = thêm vào hàng đợi).
+- Cụm tìm trên điện thoại cũng được nhớ cho TV gợi ý.
+
+### Nhập lịch sử YouTube cũ bằng Google Takeout (làm một lần)
+1. Vào takeout.google.com → chọn **YouTube và YouTube Music** → *Tất cả dữ liệu YouTube đã chọn* chỉ giữ **lịch sử**, **đăng ký** (có thể bỏ video để file nhẹ) → định dạng lịch sử chọn **JSON** → tạo bản xuất, tải file `.zip`.
+2. Cách dễ nhất: trên điện thoại mở remote → Menu ☰ → **Nhập lịch sử YouTube (Takeout)** → chọn file `.zip` (hoặc file lịch sử `.json` / `subscriptions.csv`). Có thể chọn nhiều file cùng lúc.
+3. Hoặc trên TV: Trang chủ → **Nhập lịch sử YouTube** → chọn file từ USB (chỉ chạy nếu box có bộ chọn file của Android).
+- App đọc theo nội dung nên tên file bị dịch sang tiếng Việt cũng không sao. Nếu có lịch sử YouTube Music thì chỉ lấy phần nhạc.
+- Nhập lại cùng file không bị nhân đôi số lần nghe. Cụm đã tìm và kênh đăng ký trong Takeout cũng được nhập (dùng cho gợi ý khi gõ và mục “Bài mới”).
+
+### Mix của tôi 🔀
+- Nút tím **Mix của tôi** nằm ngay cạnh nút 🏠 Trang chủ trên thanh trên cùng (và còn một nút lớn ở đầu Trang chủ): bấm 1 lần là thay hàng đợi bằng khoảng 60 bài hay nghe (lịch sử nghe + yêu thích, bài nghe nhiều được ưu tiên) xáo ngẫu nhiên và phát ngay, không gõ gì. Chưa có lịch sử thì app báo.
+- Ô tìm kiếm: khi remote chọn tới, sáng viền cả hộp viên thuốc (không còn khung chữ nhật bên trong).
+
+## Chọn thay vì gõ (dùng remote TV)
+- **Ca sĩ / kênh bạn hay nghe** (Trang chủ): hàng ô tròn có ảnh, lấy từ lịch sử nghe + kênh yêu thích. OK = mở tất cả video của kênh.
+- **Bài giống bài này** 🎯: nút “🎯 Giống” ở khung ĐANG PHÁT, và mục trong menu giữ OK trên mỗi bài. Hiện danh sách bài liên quan để chọn tiếp, BACK để quay lại.
+- **Ghim cụm đã tìm thành thể loại**: giữ OK trên một cụm trong gợi ý (ô tìm trống) → thành thể loại trong Danh Mục. Trên Trang chủ, giữ OK trên chip 🕘 → chọn *Ghim thành thể loại* hoặc *Thêm vào Tìm nhanh*.
+- **Tìm nhanh** ⚡ (Trang chủ): Nhạc vàng, Bolero, Remix mới, Nhạc không lời, Thiền / ngủ. Giữ OK trên chip → *Xoá chip* hoặc *Khôi phục chip mặc định*.
+- **Cụm hay dùng khi gõ**: dưới ô tìm kiếm (chỉ hiện lúc đang gõ) có hàng “+ nhạc, + remix, + karaoke, + lyrics, + beat, + mới nhất, + không lời, + playlist”: bấm là điền thêm vào ô tìm, không cần gõ.
+
+
+## Cập nhật: hàng nút tròn, tắt màn hình, thanh lọc, Radio ít bài, Tìm lại, giờ giấc
+- **Hàng nút tròn nằm ngay dưới ô tìm kiếm và luôn hiển thị ở mọi trang**: 🏠 Trang chủ · 🔀 Mix của tôi · ❤ Yêu thích · 📁 Nhạc trong máy · ⬇ Tải sẵn · ⏻ **Tắt màn hình**. Nút micro vẫn ở đầu hộp tìm kiếm. Từ kết quả bấm **LÊN** sẽ dừng ở thanh lọc (nếu có) rồi tới hàng nút này, rồi tới ô tìm kiếm.
+- **Tắt màn hình (⏻)**: hiện màn hình đen tuyệt đối che toàn bộ giao diện để giả như tắt tivi; TV vẫn mở, nhạc vẫn phát. **Bấm phím bất kỳ trên remote TV** (hoặc chạm màn hình) là hiện lại giao diện. Phím play/pause/next trên remote vẫn điều khiển nhạc mà không làm hiện màn hình; lệnh từ điện thoại (thêm bài, âm lượng…) cũng không làm hiện lại; thông báo nhỏ tạm ẩn khi đang đen.
+- **Thanh lọc** (trên lưới kết quả, chỉ hiện khi xem kết quả tìm kiếm thường): các chip 🔎 là **gợi ý thật của YouTube** cho đúng cụm đang tìm (vd tìm “bolero” ra “bolero trữ tình”, “bolero hải ngoại”). OK trên chip là tìm lại bằng cụm đó và focus nhảy tới bài đầu tiên; không có mạng thì dùng 4 từ cố định (live, lyrics, remix, hay nhất). Chip đỏ **🎤 Cùng ca sĩ · tên kênh** mở tất cả video của kênh/ca sĩ của bài đang chọn trong kết quả (chưa chọn bài thì lấy bài đầu tiên); BACK quay lại kết quả cũ.
+- **Ít bài như này**: giữ OK (hoặc MENU) trên một bài → **🚫 Đừng gợi ý bài kiểu này** → chọn *Tránh cả kênh* hoặc *Chỉ tránh bài này*. **Bài giống bài này**, **Gợi ý cho bạn**, **Bài mới từ kênh bạn thích** và **Mix của tôi** sẽ tránh kênh/bài đó (kết quả tìm kiếm thường và Nghe gần đây không bị lọc). Bỏ chặn: Trang chủ → nút **🚫 Danh sách tránh** ở cuối trang → OK trên mục muốn bỏ chặn.
+- **Tìm lại** (Trang chủ): hàng 5 chip gồm 3 cụm tìm gần nhất + cụm tìm nhiều nhất (từ 2 lần), thiếu thì bù bằng cụm gần đây. OK là tìm lại; giữ OK để ghim thành thể loại hoặc thêm vào Tìm nhanh. Hàng Tìm nhanh không còn các chip 🕘 như trước.
+- **Nhớ giờ giấc theo thể loại**: mỗi lần tìm một cụm khớp chip **Tìm nhanh**, app đếm theo khung giờ (sáng 5–11h, chiều 11–17h, tối 17–22h, khuya 22–5h). Từ **2 lần** trở lên trong cùng khung giờ, chip đó được đẩy lên đầu hàng Tìm nhanh vào giờ đó (tối đa 3 chip, có dấu 🕒). Chưa đủ dữ liệu thì giữ thứ tự cũ.

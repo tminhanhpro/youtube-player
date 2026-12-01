@@ -84,6 +84,7 @@ class MainActivity : Activity(), IframeHost {
         const val REQ_PICK_PLAY = 79
         const val REQ_PICK_TREE = 80
         const val QUEUE_W = 456
+        const val REQ_PICK_TAKEOUT = 81
         const val TEAL = 0xFF26C6DA.toInt()
         var resumeFav = false
     }
@@ -133,7 +134,7 @@ class MainActivity : Activity(), IframeHost {
         recreate()
     }
 
-    /** Bam logo: thoat Yeu thich / danh sach phat / hop thoai, ve trang tim kiem cu. */
+    /** Bam logo: thoat Yeu thich / danh sach phat / hop thoai; o trang ket qua thi ve Trang chu. */
     private fun goHome() {
         val c = core ?: return
         listOf(dlDialog, localDlg, catDialog).forEach { try { if (it?.isShowing == true) it.dismiss() } catch (e: Exception) {} }
@@ -141,11 +142,22 @@ class MainActivity : Activity(), IframeHost {
         val back = plReturn
         if (favMode) {
             leaveFavMode()
-            syncCatToQuery(sv.query)
-            renderSearch(sv)
+            if (favFromHome) {
+                favFromHome = false
+                showHome()
+            } else {
+                syncCatToQuery(sv.query)
+                renderSearch(sv)
+            }
+        } else if (SearchService.isSubQuery(sv.query) && plReturnHome) {
+            plReturnHome = false
+            plReturn = null
+            showHome()
         } else if (SearchService.isSubQuery(sv.query) && back != null) {
             plReturn = null
             tvSearch(back)
+        } else if (!homeMode) {
+            showHome()
         }
         if (cardViews.isNotEmpty() && !fullscreen) cardViews[0].post { cardViews[0].requestFocus() }
     }
@@ -224,6 +236,18 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var karaokeLbl: TextView
     private lateinit var karaokeDot: View
     private lateinit var status: TextView
+    private lateinit var blackout: View
+    private lateinit var qrDot: View
+    private var lastConnShown: Boolean? = null
+    // thanh loc (goi y that cua YouTube + "Cung ca si")
+    private lateinit var filterScroll: android.widget.HorizontalScrollView
+    private lateinit var filterRow: LinearLayout
+    private lateinit var singerChip: TextView
+    private var filterKey = ""
+    private var filterJob: Job? = null
+    private var singerHit: SearchHit? = null
+    private var lastCardHit: SearchHit? = null
+    private var focusFirstCard = false
     private lateinit var gridBox: LinearLayout
     private lateinit var titleTv: TextView
     private lateinit var subTv: TextView
@@ -261,6 +285,17 @@ class MainActivity : Activity(), IframeHost {
     private val favs = ArrayList<SearchHit>()
     private val favChannels = ArrayList<FavChannel>()
     private var favMode = false
+    private var favFromHome = false
+    private var homeMode = false
+    private var homeSearchQuery = ""
+    private var homeToken = 0
+    private var plReturnHome = false
+    private var homeJob: Job? = null
+    private lateinit var suggestBox: LinearLayout
+    private var suggestJob: Job? = null
+    private var suggestVisible = false
+    private var suggestSeq = 0
+    private var suppressTextWatch = false
     private lateinit var favFooter: View
     private lateinit var backupInfoTv: TextView
     private val favPls = ArrayList<FavPlaylist>()
@@ -401,6 +436,8 @@ class MainActivity : Activity(), IframeHost {
 
     private fun attachCore(c: Core) {
         core = c
+        PlayHistory.init(applicationContext)
+        Blocked.init(c.settings.sp)
         attachSurface(c)
         c.controller.attachIframeHost(this)
         cats.clear()
@@ -425,6 +462,12 @@ class MainActivity : Activity(), IframeHost {
         coreJobs.add(scope.launch { c.controller.ui.collect { renderUi(it) } })
         coreJobs.add(scope.launch { c.controller.search.collect { renderSearch(it) } })
         coreJobs.add(scope.launch { c.controller.karaoke.collect { renderKaraokeBtn(it) } })
+        coreJobs.add(scope.launch {
+            c.controller.historyImported.collect { msg ->
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                if (homeMode && dialogs == 0) renderHome()
+            }
+        })
         coreJobs.add(scope.launch { c.controller.repeatMode.collect { renderRepeat(it) } })
         coreJobs.add(scope.launch { Downloads.changed.collect { onDownloadsChanged() } })
         coreJobs.add(scope.launch { c.controller.reactions.collect { react.fire(it) } })
@@ -465,7 +508,7 @@ class MainActivity : Activity(), IframeHost {
         // Tu tim the loai dau tien de man hinh co noi dung ngay khi mo app
         if (!startedSearch && c.controller.search.value.query.isEmpty() && cats.isNotEmpty()) {
             startedSearch = true
-            selectCat(0)
+            if (hasHomeContent(c)) showHome() else selectCat(0)
         }
     }
 
@@ -545,7 +588,10 @@ class MainActivity : Activity(), IframeHost {
         return String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String) {
+        if (::blackout.isInitialized && blackout.visibility == View.VISIBLE) return // man hinh den tuyet doi: khong hien gi
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
 
     private fun calcCardW(): Int {
         val n = gridCols.coerceIn(1, 4)
@@ -623,8 +669,17 @@ class MainActivity : Activity(), IframeHost {
         vlp.bottomMargin = (dm.heightPixels * 0.15f).toInt()
         root.addView(volBox, vlp)
 
+        // "Tat man hinh": lop den tuyet doi che toan bo giao dien (TV van mo, nhac van phat). Phim remote bat ky -> hien lai.
+        blackout = View(this)
+        blackout.setBackgroundColor(Color.BLACK)
+        blackout.visibility = View.GONE
+        blackout.isClickable = true
+        blackout.setOnClickListener { blackoutOff() }
+        root.addView(blackout, FrameLayout.LayoutParams(-1, -1))
+
         videoBox.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() }
         slot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoBox() }
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, n -> onFocusMoved(n) }
     }
 
 
@@ -676,31 +731,20 @@ class MainActivity : Activity(), IframeHost {
         tag.setPadding(p(12), p(4), p(12), p(4))
         row.addView(tag, lin(-2, -2, l = 14))
 
-        remoteDot = IconView(this, "dot", 0xFF666677.toInt())
-        row.addView(remoteDot, lin(p(26), p(26), l = 36, r = 6))
-        remoteText = lbl("Chờ điện thoại kết nối", 22, MUTED)
-        row.addView(remoteText, lin(-2, -2))
+        // Dong trang thai (ket qua tim kiem, huong dan...) nam o khoang trong giua MUSIC TV va nut QR
+        status = lbl("", 20, MUTED, false, 2)
+        status.gravity = Gravity.CENTER_VERTICAL
+        row.addView(status, lin(0, -1, 1f, l = 28, r = 20))
 
-        // Nut yeu thich / thu vien da tai / tai xuong
-        favBtn = LinearLayout(this)
-        favBtn.orientation = LinearLayout.HORIZONTAL
-        favBtn.gravity = Gravity.CENTER
-        favBtn.addView(IconView(this, "heart", Color.WHITE), lin(p(28), p(28)))
-        favBtn.setOnClickListener { showFavorites() }
-        updateFavBtn()
-        row.addView(favBtn, lin(p(56), p(56), l = 28))
-        row.addView(circleBtn("folder", 0xFF2E7D32.toInt()) { showLocal() }, lin(p(56), p(56), l = 12))
-        val dlWrap = circleBtn("download", 0xFF00897B.toInt()) { showDownloads() }
-        dlBadge = lbl("0", 14, Color.WHITE, true)
-        dlBadge.gravity = Gravity.CENTER
-        dlBadge.background = box(RED, 11)
-        dlBadge.visibility = View.GONE
-        dlWrap.addView(dlBadge, FrameLayout.LayoutParams(p(22), p(22), Gravity.TOP or Gravity.END))
-        row.addView(dlWrap, lin(p(56), p(56), l = 12))
-
-        row.addView(spacer(), lin(0, 1, 1f))
-
-        row.addView(squareBtn("qr") { showQr() }, lin(p(56), p(56), r = 12))
+        // Nut QR co cham tron: xanh = dien thoai da ket noi (chi tiet "Cho dien thoai ket noi" nam trong hop thoai QR)
+        val qrBtn = squareBtn("qr") { showQr() }
+        qrDot = View(this)
+        qrDot.background = box(0xFF666677.toInt(), 8)
+        val qdl = FrameLayout.LayoutParams(p(16), p(16), Gravity.TOP or Gravity.END)
+        qdl.setMargins(0, p(6), p(6), 0)
+        qrBtn.addView(qrDot, qdl)
+        qrBtn.contentDescription = "Mã QR kết nối điện thoại"
+        row.addView(qrBtn, lin(p(56), p(56), r = 12))
         row.addView(squareBtn("gear") { showSettings() }, lin(p(56), p(56), r = 12))
         row.addView(squareBtn("contrast") { toggleTheme() }, lin(p(56), p(56), r = 18))
 
@@ -735,6 +779,14 @@ class MainActivity : Activity(), IframeHost {
         portPill.setPadding(p(10), p(6), p(10), p(6))
         head.addView(portPill, lin(-2, -2))
         card.addView(head, lin(-1, -2))
+        val st = LinearLayout(this)
+        st.orientation = LinearLayout.HORIZONTAL
+        st.gravity = Gravity.CENTER
+        remoteDot = IconView(this, "dot", 0xFF666677.toInt())
+        st.addView(remoteDot, lin(p(26), p(26), r = 6))
+        remoteText = lbl("Chờ điện thoại kết nối", 22, MUTED, true, 1)
+        st.addView(remoteText, lin(-2, -2))
+        card.addView(st, lin(-1, -2, t = 12))
         qrImg = ImageView(this)
         qrImg.scaleType = ImageView.ScaleType.FIT_XY
         qrImg.background = box(Color.WHITE, 16)
@@ -754,6 +806,63 @@ class MainActivity : Activity(), IframeHost {
 
 
 
+
+    /** Hang nut tron ngay duoi o tim kiem, luon hien o moi trang: Trang chu, Mix, Yeu thich, Nhac trong may, Tai ve, Tat man hinh. */
+    private fun buildQuickRow(): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+
+        favBtn = LinearLayout(this)
+        favBtn.orientation = LinearLayout.HORIZONTAL
+        favBtn.gravity = Gravity.CENTER
+        favBtn.addView(IconView(this, "heart", Color.WHITE), lin(p(28), p(28)))
+        favBtn.setOnClickListener { showFavorites() }
+        updateFavBtn()
+        val homeBtn = FrameLayout(this)
+        focusable(homeBtn, box(0xFF5E35B1.toInt(), 28), box(0xFF5E35B1.toInt(), 28, 4, CYAN))
+        val homeTv = lbl("🏠", 28, Color.WHITE, true)
+        homeTv.gravity = Gravity.CENTER
+        homeBtn.addView(homeTv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        homeBtn.contentDescription = "Trang chủ"
+        homeBtn.setOnClickListener { showHome() }
+        row.addView(homeBtn, lin(p(56), p(56)))
+        val mixBtn = LinearLayout(this)
+        mixBtn.orientation = LinearLayout.HORIZONTAL
+        mixBtn.gravity = Gravity.CENTER
+        mixBtn.setPadding(p(20), 0, p(20), 0)
+        focusable(mixBtn, box(0xFF5E35B1.toInt(), 28), box(0xFF5E35B1.toInt(), 28, 4, CYAN))
+        mixBtn.addView(lbl("🔀  Mix của tôi", 22, Color.WHITE, true, 1), lin(-2, -2))
+        mixBtn.contentDescription = "Mix của tôi: phát ngẫu nhiên các bài hay nghe"
+        mixBtn.setOnClickListener { playMyMix() }
+        row.addView(mixBtn, lin(-2, p(56), l = 12))
+        row.addView(favBtn, lin(p(56), p(56), l = 12))
+        row.addView(circleBtn("folder", 0xFF2E7D32.toInt()) { showLocal() }, lin(p(56), p(56), l = 12))
+        val dlWrap = circleBtn("download", 0xFF00897B.toInt()) { showDownloads() }
+        dlBadge = lbl("0", 14, Color.WHITE, true)
+        dlBadge.gravity = Gravity.CENTER
+        dlBadge.background = box(RED, 11)
+        dlBadge.visibility = View.GONE
+        dlWrap.addView(dlBadge, FrameLayout.LayoutParams(p(22), p(22), Gravity.TOP or Gravity.END))
+        row.addView(dlWrap, lin(p(56), p(56), l = 12))
+        val offBtn = circleBtn("power", 0xFF455A64.toInt()) { blackoutOn() }
+        offBtn.contentDescription = "Tắt màn hình (nhạc vẫn phát)"
+        row.addView(offBtn, lin(p(56), p(56), l = 12))
+        return row
+    }
+
+    private fun blackoutOn() {
+        hideSuggest()
+        hideIme()
+        blackout.visibility = View.VISIBLE
+    }
+
+    private fun blackoutOff() {
+        blackout.visibility = View.GONE
+        lastControlAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun isBlackout(): Boolean = ::blackout.isInitialized && blackout.visibility == View.VISIBLE
 
     private fun buildCenter(): View {
         val col = LinearLayout(this)
@@ -802,6 +911,13 @@ class MainActivity : Activity(), IframeHost {
             } else false
         }
         searchEt.setOnClickListener { startEditing() }
+        searchEt.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                if (!suppressTextWatch && searchEt.hasFocus()) onSearchTyped(e?.toString() ?: "")
+            }
+        })
         searchEt.setOnFocusChangeListener { _, f ->
             if (!f) stopEditing(false) // di chuyen sang nut khac -> thoat che do go chu
             updateSearchRing()
@@ -810,6 +926,13 @@ class MainActivity : Activity(), IframeHost {
         // Khi remote di chuyen toi day chi chon o tim kiem; bam OK them 1 lan nua moi hien ban phim
         editBox.isFocusable = true
         editBox.isFocusableInTouchMode = false
+        editBox.background = null
+        if (Build.VERSION.SDK_INT >= 26) {
+            // Android 8+ tu ve khung chon hinh chu nhat quanh o chu: tat di, chi dung vong sang quanh ca hop tim kiem
+            editBox.defaultFocusHighlightEnabled = false
+            searchEt.defaultFocusHighlightEnabled = false
+            searchField.defaultFocusHighlightEnabled = false
+        }
         editBox.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         searchEt.isFocusable = false
         searchEt.isFocusableInTouchMode = false
@@ -872,6 +995,11 @@ class MainActivity : Activity(), IframeHost {
         barRow.addView(karaokeBtn, lin(-2, p(68), l = 14))
         barFocus.add(karaokeBtn)
         col.addView(barRow, lin(-1, p(68)))
+        suggestBox = LinearLayout(this)
+        suggestBox.orientation = LinearLayout.VERTICAL
+        suggestBox.visibility = View.GONE
+        col.addView(suggestBox, lin(-1, -2, t = 8))
+        col.addView(buildQuickRow(), lin(-1, p(60), t = 10))
 
         val mid = LinearLayout(this)
         mid.orientation = LinearLayout.HORIZONTAL
@@ -879,8 +1007,23 @@ class MainActivity : Activity(), IframeHost {
 
         val gcol = LinearLayout(this)
         gcol.orientation = LinearLayout.VERTICAL
-        status = lbl("", 20, MUTED, false, 1)
-        gcol.addView(status, lin(-1, -2, l = 8, t = 6, b = 6))
+        // Thanh loc: "Cung ca si" + goi y that cua YouTube cho cum dang tim (OK = thu hep ket qua, khong can go)
+        filterScroll = android.widget.HorizontalScrollView(this)
+        filterScroll.isHorizontalScrollBarEnabled = false
+        filterScroll.visibility = View.GONE
+        filterRow = LinearLayout(this)
+        filterRow.orientation = LinearLayout.HORIZONTAL
+        filterRow.gravity = Gravity.CENTER_VERTICAL
+        filterScroll.addView(filterRow, FrameLayout.LayoutParams(-2, -1))
+        singerChip = filterChip("🎤  Cùng ca sĩ", true) {
+            singerHit?.let {
+                focusFirstCard = true
+                openChannel(it)
+            }
+        }
+        singerChip.visibility = View.GONE
+        filterRow.addView(singerChip, lin(-2, p(48), r = 10))
+        gcol.addView(filterScroll, lin(-1, p(56), l = 4, t = 6, b = 6))
         val sv = ScrollView(this)
         sv.isVerticalScrollBarEnabled = false
         sv.clipToPadding = false
@@ -1100,7 +1243,16 @@ class MainActivity : Activity(), IframeHost {
         repeatIcon = b6.second
         val bs2 = listOf(bf.first, b5.first, b6.first)
         bs2.forEach { ctr2.addView(it, lin(0, p(76), 1f, r = 8)) }
-        ctr2.addView(spacer(), lin(0, 1, 1f)) // giu 3 nut cung co voi hang tren (4 cot)
+        val bSim = lbl("🎯 Giống", 20, TXT, true, 1)
+        bSim.gravity = Gravity.CENTER
+        focusable(bSim, box(BTN, 20, 2, BTN_BORDER), box(FOCUS2, 20, 4, CYAN))
+        bSim.contentDescription = "Bài giống bài này"
+        bSim.setOnClickListener {
+            val it0 = core?.controller?.currentItem()
+            if (it0 == null) toast("Chưa có bài đang phát")
+            else openRelated(SearchHit(it0.videoId, it0.title, it0.channel, it0.durationSec))
+        }
+        ctr2.addView(bSim, lin(0, p(76), 1f))
         now.addView(ctr2, lin(-1, -2, t = 12))
         renderRepeat(0)
         renderNowFav()
@@ -1426,6 +1578,11 @@ class MainActivity : Activity(), IframeHost {
             if (sv.query == favSearchQuery) return
             leaveFavMode()
         }
+        if (homeMode) {
+            // Dang o Trang chu: giu nguyen, tru khi co tim kiem moi (vd tu dien thoai)
+            if (sv.query == homeSearchQuery) return
+            leaveHomeMode()
+        }
         val dq = SearchService.displayQuery(sv.query)
         val isPlQ = sv.query.startsWith("pl:")
         val isChQ = sv.query.startsWith("ch:")
@@ -1434,12 +1591,17 @@ class MainActivity : Activity(), IframeHost {
             sv.error != null && sv.results.isEmpty() -> "Không tìm được: ${sv.error}"
             sv.query.isEmpty() -> "Bấm Danh Mục hoặc gõ tên bài hát để tìm"
             sv.results.isEmpty() -> "Không có kết quả cho “$dq”"
-            else -> (if (isChQ) "Tất cả video của “$dq” · BACK để quay lại" else if (isPlQ) "Danh sách phát “$dq” · BACK để quay lại" else "Kết quả cho “$dq”") +
+            else -> (if (isChQ) "Tất cả video của “$dq” · BACK để quay lại" else if (isPlQ) "Danh sách phát “$dq” · BACK để quay lại" else if (sv.query.startsWith("rel:")) "$dq · BACK để quay lại" else "Kết quả cho “$dq”") +
                 (if (sv.source == "remote") " · từ điện thoại" else "") +
                 (if (sv.loading) " · đang tải thêm…" else "")
         }
-        if (!searchEt.hasFocus() && dq != searchEt.text.toString()) searchEt.setText(dq)
+        if (!searchEt.hasFocus() && dq != searchEt.text.toString()) {
+            suppressTextWatch = true
+            searchEt.setText(dq)
+            suppressTextWatch = false
+        }
         if (sv.source == "remote") syncCatToQuery(sv.query)
+        updateFilterBar(sv)
 
         val res = sv.results
         val same = sv.query == shownQuery && res.size == shownCount && res.firstOrNull()?.videoId == shownFirst
@@ -1482,13 +1644,127 @@ class MainActivity : Activity(), IframeHost {
         shownFirst = res.firstOrNull()?.videoId
 
         updateMoreFooter(sv, true)
-        if (footerHadFocus && from < cardViews.size) cardViews[from].requestFocus() // dang o nut "tai them" -> nhay toi bai moi dau tien
+        if (focusFirstCard && cardViews.isNotEmpty() && !fullscreen) {
+            focusFirstCard = false // vua bam chip tren thanh loc: nhay toi bai dau tien cua ket qua moi
+            cardViews[0].requestFocus()
+        } else if (footerHadFocus && from < cardViews.size) cardViews[from].requestFocus() // dang o nut "tai them" -> nhay toi bai moi dau tien
         else if (fIdx >= 0 && fIdx < cardViews.size) cardViews[fIdx].requestFocus()
         else if (currentFocus == null && !fullscreen && cardViews.isNotEmpty()) cardViews[0].requestFocus()
         maybeAutoLoadMore(sv)
     }
 
     private var moreView: View? = null
+
+    // ------------------------------------------------------------------ thanh loc (goi y that cua YouTube, Cung ca si)
+
+    private fun filterChip(text: String, strong: Boolean, onOk: () -> Unit): TextView {
+        val tv = lbl(text, 21, TXT, true, 1)
+        tv.gravity = Gravity.CENTER
+        tv.setPadding(p(22), 0, p(22), 0)
+        tv.maxWidth = p(400)
+        focusable(
+            tv,
+            box(if (strong) 0x55FF1744 else PANEL, 26, 2, if (strong) RED else BORDER),
+            box(FOCUS_CARD, 26, 4, CYAN)
+        )
+        tv.setOnClickListener { onOk() }
+        return tv
+    }
+
+    private fun clearSuggestChips() {
+        while (filterRow.childCount > 1) filterRow.removeViewAt(filterRow.childCount - 1)
+    }
+
+    private fun addSuggestChips(list: List<String>) {
+        for (s in list) filterRow.addView(filterChip("🔎  $s", false) { applyFilter(s) }, lin(-2, p(48), r = 10))
+    }
+
+    /** Bam 1 chip goi y: tim lai bang cum do (thu hep ket qua), focus nhay toi bai dau tien cua ket qua moi. */
+    private fun applyFilter(q: String) {
+        focusFirstCard = true
+        suppressTextWatch = true
+        searchEt.setText(q)
+        suppressTextWatch = false
+        doTvSearch(q)
+    }
+
+    /** Lay toi da 6 goi y cua YouTube, uu tien cum bat dau bang chinh cum dang tim; bo cum trung. */
+    private fun pickFilterSuggestions(base: String, online: List<String>): List<String> {
+        val b = TextNorm.norm(base)
+        val l = online.filter { val n = TextNorm.norm(it); n.isNotEmpty() && n != b }
+        val pref = l.filter { TextNorm.norm(it).startsWith(b) }
+        return (pref + l.filter { it !in pref }).distinct().take(6)
+    }
+
+    private fun applySinger(h: SearchHit?) {
+        if (h == null || h.channel.isBlank()) {
+            singerHit = null
+            singerChip.visibility = View.GONE
+            return
+        }
+        val same = singerHit?.channel == h.channel && singerChip.visibility == View.VISIBLE
+        singerHit = h
+        if (!same) {
+            singerChip.text = "🎤  Cùng ca sĩ · ${h.channel}"
+            singerChip.visibility = View.VISIBLE
+        }
+    }
+
+    private fun onCardFocused(h: SearchHit) {
+        if (favMode || homeMode || h.kind != "video" || h.channel.isBlank() || h.videoId.startsWith("local:")) return
+        lastCardHit = h
+        if (::filterScroll.isInitialized && filterScroll.visibility == View.VISIBLE) applySinger(h)
+    }
+
+    private fun hideFilterBar() {
+        if (!::filterScroll.isInitialized) return
+        filterJob?.cancel()
+        filterKey = ""
+        filterScroll.visibility = View.GONE
+    }
+
+    /** Thanh loc chi hien khi dang xem ket qua tim kiem thuong (khong phai Trang chu, Yeu thich, playlist, kenh). */
+    private fun updateFilterBar(sv: SearchState) {
+        val q = sv.query
+        val show = q.isNotEmpty() && !q.startsWith("pl:") && !q.startsWith("ch:") && !q.startsWith("uc:")
+        if (!show) {
+            hideFilterBar()
+            return
+        }
+        filterScroll.visibility = View.VISIBLE
+        if (q != filterKey) {
+            filterKey = q
+            filterJob?.cancel()
+            lastCardHit = null
+            singerHit = null
+            singerChip.visibility = View.GONE
+            clearSuggestChips()
+            if (!q.startsWith("rel:")) {
+                val base = SearchService.displayQuery(q)
+                filterJob = scope.launch {
+                    delay(120)
+                    val online: List<String> = try {
+                        withContext(Dispatchers.IO) { Suggest.online(base) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        emptyList()
+                    }
+                    if (filterKey != q) return@launch
+                    // khong co goi y (mat mang...) thi dung 4 tu loc co dinh
+                    val pick = pickFilterSuggestions(base, online).ifEmpty {
+                        listOf("live", "lyrics", "remix", "hay nhất").map { "$base $it" }
+                    }
+                    clearSuggestChips()
+                    addSuggestChips(pick)
+                }
+            }
+        }
+        // Cung ca si: bai dang chon, chua chon thi bai dau tien co ten kenh
+        val tgt = lastCardHit?.takeIf { h -> sv.results.any { it.videoId == h.videoId } }
+            ?: sv.results.firstOrNull { it.kind == "video" && it.channel.isNotBlank() }
+        applySinger(tgt)
+    }
 
     /** Nut/hang cuoi luoi ket qua: "▼ Tai them" (nhu YouTube cuon toi day la tai tiep). Cham/OK de tai, chi can focus toi cung tu tai. */
     private fun updateMoreFooter(sv: SearchState, rebuilt: Boolean) {
@@ -1536,7 +1812,7 @@ class MainActivity : Activity(), IframeHost {
         shownQuery = ""; shownCount = 0; shownFirst = null
         gridBox.removeAllViews()
         cardViews.clear()
-        if (favMode) renderFavs(0) else core?.let { renderSearch(it.controller.search.value) }
+        if (favMode) renderFavs(0) else if (homeMode) renderHome() else core?.let { renderSearch(it.controller.search.value) }
     }
 
     private fun makeCard(h: SearchHit, idx: Int): View {
@@ -1608,8 +1884,9 @@ class MainActivity : Activity(), IframeHost {
         c.setOnLongClickListener { if (isPl) showPlaylistMenu(h) else showCardMenu(h); true }
         c.setOnFocusChangeListener { _, f ->
             if (f) {
+                onCardFocused(h)
                 val total = core?.controller?.search?.value?.results?.size ?: 0
-                if (!favMode && idx >= total - 4) tvLoadMore()
+                if (!favMode && !homeMode && idx >= total - 4) tvLoadMore()
             }
         }
         return c
@@ -1727,6 +2004,10 @@ class MainActivity : Activity(), IframeHost {
     private fun showFavorites() {
         val c = core ?: return
         searchJob?.cancel()
+        hideSuggest()
+        hideFilterBar()
+        if (!favMode) favFromHome = homeMode
+        leaveHomeMode()
         favMode = true
         favFooter.visibility = View.VISIBLE
         updateBackupInfo()
@@ -2249,6 +2530,7 @@ class MainActivity : Activity(), IframeHost {
         val q = raw.trim()
         if (q.isEmpty()) return
         val c = core ?: return
+        hideSuggest()
         // Dan link YouTube -> them thang bai do
         if (q.contains("youtu") && Util.parseVideoId(q) != null) {
             addFromLink(q)
@@ -2259,6 +2541,7 @@ class MainActivity : Activity(), IframeHost {
             openPlaylist(SearchHit(id, "", "", 0, "playlist"))
             return
         }
+        SearchHistory.add(c.settings.sp, q)
         syncCatToQuery(q)
         tvSearch(q)
     }
@@ -2287,6 +2570,7 @@ class MainActivity : Activity(), IframeHost {
     private fun tvSearch(q: String) {
         val c = core ?: return
         leaveFavMode()
+        leaveHomeMode()
         searchJob?.cancel()
         c.controller.searchBegin(q, "tv")
         val kara = c.controller.karaoke.value
@@ -2327,7 +2611,10 @@ class MainActivity : Activity(), IframeHost {
     private fun openPlaylist(h: SearchHit) {
         val c = core ?: return
         val cur = c.controller.search.value.query
-        if (!SearchService.isSubQuery(cur)) plReturn = cur.takeIf { it.isNotEmpty() }
+        if (!SearchService.isSubQuery(cur)) {
+            plReturn = cur.takeIf { it.isNotEmpty() }
+            plReturnHome = homeMode
+        }
         tvSearch("pl:" + h.videoId)
     }
 
@@ -2335,7 +2622,10 @@ class MainActivity : Activity(), IframeHost {
     private fun openChannel(h: SearchHit) {
         val c = core ?: return
         val cur = c.controller.search.value.query
-        if (!SearchService.isSubQuery(cur)) plReturn = cur.takeIf { it.isNotEmpty() }
+        if (!SearchService.isSubQuery(cur)) {
+            plReturn = cur.takeIf { it.isNotEmpty() }
+            plReturnHome = homeMode
+        }
         tvSearch("ch:" + h.videoId)
     }
 
@@ -2420,7 +2710,10 @@ class MainActivity : Activity(), IframeHost {
         if (catDialog?.isShowing == true) catDialog?.dismiss()
         selCat = i
         renderCats()
+        hideSuggest()
+        suppressTextWatch = true
         searchEt.setText(ct.q)
+        suppressTextWatch = false
         tvSearch(ct.q)
     }
 
@@ -2503,6 +2796,10 @@ class MainActivity : Activity(), IframeHost {
         val who = c.controller.lastActorName()
         remoteText.text = if (connected) "Remote Đã Kết Nối" + (if (who != null) " ($who)" else "") else "Chờ điện thoại kết nối"
         remoteText.setTextColor(if (connected) GREEN else MUTED)
+        if (lastConnShown != connected) {
+            lastConnShown = connected
+            qrDot.background = box(if (connected) GREEN else 0xFF666677.toInt(), 8)
+        }
 
         updateNet()
         updateQr(c)
@@ -2704,7 +3001,7 @@ class MainActivity : Activity(), IframeHost {
 
     private fun updateSearchRing() {
         val f = editBox.hasFocus() || searchEt.hasFocus()
-        searchField.background = if (f) box(PANEL, 36, maxOf(p(7), 4), RING) else box(PANEL2, 36, 3, RED)
+        searchField.background = if (f) box(FOCUS_CARD, 36, maxOf(p(8), 5), RING) else box(PANEL2, 36, 3, RED)
     }
 
     /** OK tren o tim kiem: bat che do go chu + hien ban phim. */
@@ -2717,6 +3014,7 @@ class MainActivity : Activity(), IframeHost {
         searchEt.post {
             (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(searchEt, 0)
         }
+        onSearchTyped(searchEt.text.toString())
     }
 
     /** Dong ban phim, tra o tim kiem ve trang thai "chi chon" (remote di chuyen sang nut khac duoc ngay). */
@@ -2766,6 +3064,12 @@ class MainActivity : Activity(), IframeHost {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK_TAKEOUT) {
+            resumeAfterVoice()
+            val u = data?.data
+            if (resultCode == RESULT_OK && u != null) importTakeoutUri(u)
+            return
+        }
         if (requestCode == REQ_PICK_FILES || requestCode == REQ_PICK_PLAY || requestCode == REQ_PICK_TREE) {
             resumeAfterVoice()
             if (resultCode == RESULT_OK && data != null) handlePick(requestCode, data)
@@ -2839,7 +3143,9 @@ class MainActivity : Activity(), IframeHost {
         item("⬇  Tải nhạc") { downloadHit(h) }
         item("▶  Phát ngay", true) { playNowItem(h.videoId, h.title, h.channel, h.durationSec) }
         item("＋  Thêm vào hàng đợi") { addHit(h, false) }
+        item("🎯  Bài giống bài này") { openRelated(h) }
         item("📺  Xem video kênh này") { openChannel(h) }
+        item("🚫  Đừng gợi ý bài kiểu này") { showBlockMenu(h) }
         if (h.channel.isNotBlank() && h.kind != "playlist") {
             val fc = isFavChannel(h.channel)
             item(if (fc) "💔  Bỏ kênh khỏi Yêu thích" else "⭐  Thêm kênh vào Yêu thích") {
@@ -2849,6 +3155,60 @@ class MainActivity : Activity(), IframeHost {
         }
         dlg = showSheet(body, 560)
         (body.getChildAt(1) as? View)?.post { body.getChildAt(1).requestFocus() }
+    }
+
+    /** "Ít bài như này": Radio (Bài giống), Gợi ý cho bạn, Bài mới từ kênh và Mix sẽ tránh kênh hoặc bài này. */
+    private fun showBlockMenu(h: SearchHit) {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (h.channel.isNotBlank()) {
+            items.add(Pair("🚫  Tránh cả kênh “${h.channel.take(30)}”") {
+                Blocked.blockChannel(h.channel)
+                afterBlock("kênh “${h.channel.take(30)}”")
+            })
+        }
+        items.add(Pair("🚫  Chỉ tránh bài này") {
+            Blocked.blockVideo(h.videoId, h.title)
+            afterBlock("bài này")
+        })
+        items.add(Pair("↩  Thôi, giữ nguyên") {})
+        menuSheet("Radio và Gợi ý sẽ không đưa ra nữa:\n${h.title}", items)
+    }
+
+    private fun afterBlock(what: String) {
+        val c = core ?: return
+        HomeFeed.clearCache(c.settings.sp)
+        toast("Đã tránh $what trong Radio và Gợi ý (bỏ chặn: Trang chủ → Danh sách tránh)")
+        if (homeMode) renderHome()
+    }
+
+    private fun showBlockedList() {
+        val c = core ?: return
+        val items = Blocked.all()
+        if (items.isEmpty()) {
+            toast("Chưa tránh bài hay kênh nào")
+            return
+        }
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("Radio và Gợi ý đang tránh · OK để bỏ chặn", 22, MUTED, false, 2), lin(-1, -2, b = 12))
+        val sv = ScrollView(this)
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        var dlg: AlertDialog? = null
+        for (b in items) {
+            val tx = (if (b.type == "ch") "📺  Kênh: " else "🎵  Bài: ") + b.label.take(36) + "  ·  bỏ chặn"
+            list.addView(sheetBtn(tx, false) {
+                Blocked.remove(b)
+                HomeFeed.clearCache(c.settings.sp)
+                dlg?.dismiss()
+                if (homeMode) renderHome()
+                if (Blocked.all().isNotEmpty()) showBlockedList()
+            }, lin(-1, p(56), t = 8))
+        }
+        sv.addView(list, FrameLayout.LayoutParams(-1, -2))
+        body.addView(sv, lin(-1, p(minOf(items.size * 64, 520))))
+        dlg = showSheet(body, 600)
+        list.getChildAt(0)?.post { list.getChildAt(0).requestFocus() }
     }
 
     private fun showCatMenu() {
@@ -3566,12 +3926,647 @@ class MainActivity : Activity(), IframeHost {
         // Dang xem ben trong mot playlist -> BACK quay lai ket qua tim kiem truoc do
         val q = core?.controller?.search?.value?.query ?: ""
         val back = plReturn
+        if (SearchService.isSubQuery(q) && plReturnHome) {
+            plReturnHome = false
+            plReturn = null
+            showHome()
+            return
+        }
         if (SearchService.isSubQuery(q) && back != null) {
             plReturn = null
             tvSearch(back)
             return
         }
         confirmExit()
+    }
+
+    // ------------------------------------------------------------------ goi y khi go + lich su tim kiem
+
+    private fun hideSuggest() {
+        suggestJob?.cancel()
+        suggestSeq++
+        suggestVisible = false
+        if (::suggestBox.isInitialized) {
+            suggestBox.removeAllViews()
+            suggestBox.visibility = View.GONE
+        }
+    }
+
+    /** Focus roi khoi o tim kiem / cac hang goi y (vd xuong luoi ket qua) thi dong bang goi y. */
+    private fun onFocusMoved(n: View?) {
+        if (!suggestVisible || n == null) return
+        if (n === searchEt || n === editBox || n.parent === suggestBox || n.tag == "sugg") return
+        val bi = barFocus.indexOf(n)
+        if (bi in 1..3) return // o tim kiem, nut XOA, nut TIM
+        hideSuggest()
+    }
+
+    private fun suggestRow(icon: String, text: String, sub: String, onLong: (() -> Unit)? = null, onOk: () -> Unit): View {
+        val r = LinearLayout(this)
+        r.tag = "sugg"
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        r.setPadding(p(20), 0, p(20), 0)
+        focusable(r, box(PANEL, 16, 2, BORDER), box(FOCUS_CARD, 16, 4, CYAN))
+        r.addView(lbl(icon, 24, MUTED), lin(p(44), -2))
+        r.addView(lbl(text, 24, TXT, true, 1), lin(0, -2, 1f, l = 4))
+        if (sub.isNotEmpty()) r.addView(lbl(sub, 18, MUTED, false, 1), lin(-2, -2, l = 16))
+        r.setOnClickListener { onOk() }
+        if (onLong != null) r.setOnLongClickListener { onLong(); true }
+        return r
+    }
+
+    /** Chon 1 cum tu goi y: dien vao o tim kiem roi tim ngay. */
+    private fun pickQuery(q: String) {
+        stopEditing(true)
+        suppressTextWatch = true
+        searchEt.setText(q)
+        suppressTextWatch = false
+        doTvSearch(q)
+    }
+
+    /** Chon 1 bai da nghe / yeu thich ngay trong goi y: them thang vao hang doi (khong can tim). */
+    private fun pickVideo(h: SearchHit) {
+        stopEditing(true)
+        hideSuggest()
+        addHit(h, false)
+    }
+
+    /** Moi lan go chu: hien ngay goi y trong may, roi (sau 0,3 giay ngung go) them goi y cua YouTube. */
+    private fun onSearchTyped(text: String) {
+        val c = core ?: return
+        val t = text.trim()
+        val seq = ++suggestSeq
+        suggestJob?.cancel()
+        val local: LocalSuggest.Result? = if (t.isEmpty()) null else LocalSuggest.match(c.settings.sp, favs, t, 3, 2)
+        renderSuggest(t, local, emptyList())
+        if (t.length >= 2) {
+            suggestJob = scope.launch {
+                delay(280)
+                val online: List<String> = try {
+                    withContext(Dispatchers.IO) { Suggest.online(t) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    emptyList()
+                }
+                // dang chon trong bang goi y thi khong ve lai (tranh mat vi tri chon)
+                if (seq == suggestSeq && !suggestBox.hasFocus()) renderSuggest(t, local, online)
+            }
+        }
+    }
+
+    private fun renderSuggest(t: String, local: LocalSuggest.Result?, online: List<String>) {
+        val c = core ?: return
+        suggestBox.removeAllViews()
+        var rows = 0
+        val seen = HashSet<String>()
+        fun addRow(v: View) {
+            suggestBox.addView(v, lin(-1, p(52), b = 6))
+            rows++
+        }
+        fun queryRow(icon: String, q: String) {
+            if (!seen.add(TextNorm.norm(q))) return
+            val pin: () -> Unit = { pinCategory(q) }
+            addRow(suggestRow(icon, q, "", if (icon == "🕘") pin else null) { pickQuery(q) })
+        }
+        if (t.isEmpty()) {
+            // o tim kiem dang trong: hien cac cum da tim + bai nghe gan day de chon thay vi go
+            val qs = SearchHistory.load(c.settings.sp).take(5)
+            val rec = PlayHistory.recent(3)
+            if (qs.isNotEmpty() || rec.isNotEmpty()) {
+                suggestBox.addView(lbl("Tìm gần đây · chọn thay vì gõ · giữ OK để ghim thành thể loại", 18, MUTED, true), lin(-2, -2, l = 8, b = 6))
+            }
+            for (q in qs) queryRow("🕘", q)
+            for (e in rec) {
+                val h = e.toHit()
+                addRow(suggestRow("🎵", h.title, h.channel) { pickVideo(h) })
+            }
+            if (qs.isNotEmpty()) {
+                addRow(suggestRow("🗑", "Xoá lịch sử tìm kiếm", "") {
+                    confirmDanger("XOÁ LỊCH SỬ TÌM KIẾM?", "Các cụm đã tìm", "Danh sách gợi ý khi gõ sẽ trống.", "XOÁ") {
+                        SearchHistory.clear(c.settings.sp)
+                        hideSuggest()
+                        toast("Đã xoá lịch sử tìm kiếm")
+                    }
+                })
+            }
+        } else {
+            if (local != null) {
+                for (h in local.videos) addRow(suggestRow("🎵", h.title, h.channel) { pickVideo(h) })
+                for (q in local.queries) queryRow("🕘", q)
+            }
+            for (q in online) {
+                if (rows >= 6) break
+                queryRow("🔍", q)
+            }
+            if (rows > 0) {
+                suggestBox.addView(
+                    lbl("Bấm BACK để đóng bàn phím, rồi bấm ↓ chọn gợi ý · OK để tìm", 17, MUTED),
+                    lin(-2, -2, l = 8, b = 2)
+                )
+            }
+        }
+        // Hang cum hay dung: bam la dien them vao o tim (khong can go)
+        val phs = android.widget.HorizontalScrollView(this)
+        phs.isHorizontalScrollBarEnabled = false
+        val prow = LinearLayout(this)
+        prow.orientation = LinearLayout.HORIZONTAL
+        phs.addView(prow, FrameLayout.LayoutParams(-2, -2))
+        val phraseViews = ArrayList<View>()
+        PHRASES.forEachIndexed { i, ph ->
+            val tv = lbl("+ $ph", 20, TXT, true, 1)
+            tv.tag = "sugg"
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(p(20), 0, p(20), 0)
+            focusable(tv, box(BTN, 24, 2, BTN_BORDER), box(FOCUS_CARD, 24, 4, CYAN))
+            tv.setOnClickListener { appendPhrase(ph, i) }
+            prow.addView(tv, lin(-2, p(44), r = 10))
+            phraseViews.add(tv)
+        }
+        suggestBox.addView(phs, lin(-1, p(50), t = 2))
+        if (phraseFocusIdx in phraseViews.indices) {
+            val v = phraseViews[phraseFocusIdx]
+            phraseFocusIdx = -1
+            v.post { v.requestFocus() }
+        }
+        suggestVisible = true
+        suggestBox.visibility = View.VISIBLE
+    }
+
+    private val PHRASES = listOf("nhạc", "remix", "karaoke", "lyrics", "beat", "mới nhất", "không lời", "playlist")
+    private var phraseFocusIdx = -1
+
+    /** Bam cum co san: noi them vao cuoi o tim kiem, giu vi tri chon tren cum do de bam tiep. */
+    private fun appendPhrase(ph: String, idx: Int) {
+        val cur = searchEt.text.toString().trim()
+        val nt = if (cur.isEmpty()) ph else "$cur $ph"
+        suppressTextWatch = true
+        searchEt.setText(nt)
+        searchEt.setSelection(nt.length)
+        suppressTextWatch = false
+        phraseFocusIdx = idx
+        onSearchTyped(nt)
+    }
+
+    /** Giu OK tren mot cum da tim: ghim thanh the loai (nam trong Danh Muc). */
+    private fun pinCategory(q: String) {
+        val c = core ?: return
+        val clean = Cats.clean(q, 100)
+        if (clean.isEmpty()) return
+        if (cats.any { it.q.equals(clean, true) || it.name.equals(clean, true) }) {
+            toast("“$clean” đã có trong Danh Mục")
+            return
+        }
+        cats.add(Cat(Cats.clean(clean, 40), clean, true))
+        Cats.save(c.settings.sp, cats)
+        renderCats()
+        toast("Đã ghim “$clean” vào Danh Mục")
+    }
+
+    private fun menuSheet(title: String, items: List<Pair<String, () -> Unit>>) {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl(title, 22, MUTED, false, 2), lin(-1, -2, b = 14))
+        var dlg: AlertDialog? = null
+        for (it2 in items) {
+            val b = sheetBtn(it2.first, false) {
+                dlg?.dismiss()
+                it2.second()
+            }
+            body.addView(b, lin(-1, p(56), t = 10))
+        }
+        dlg = showSheet(body, 560)
+        body.getChildAt(1)?.post { body.getChildAt(1).requestFocus() }
+    }
+
+    private fun showQuickMenu(qc: Quick) {
+        val c = core ?: return
+        menuSheet(
+            "Tìm nhanh: ${qc.name}",
+            listOf(
+                Pair("🗑  Xoá chip “${qc.name}”") {
+                    val l = QuickChips.load(c.settings.sp)
+                    l.removeAll { it.name == qc.name && it.q == qc.q }
+                    QuickChips.save(c.settings.sp, l)
+                    if (homeMode) renderHome()
+                },
+                Pair("↺  Khôi phục chip mặc định") {
+                    QuickChips.reset(c.settings.sp)
+                    if (homeMode) renderHome()
+                }
+            )
+        )
+    }
+
+    private fun showQueryChipMenu(q: String) {
+        val c = core ?: return
+        menuSheet(
+            "Cụm đã tìm: $q",
+            listOf(
+                Pair("📌  Ghim thành thể loại (Danh Mục)") { pinCategory(q) },
+                Pair("⚡  Thêm vào Tìm nhanh") {
+                    val l = QuickChips.load(c.settings.sp)
+                    if (l.none { it.q.equals(q, true) }) l.add(Quick(Cats.clean(q, 24), q))
+                    QuickChips.save(c.settings.sp, l)
+                    if (homeMode) renderHome()
+                }
+            )
+        )
+    }
+
+    /** "Bai giong bai nay": hien danh sach bai lien quan de chon tiep (BACK quay lai noi truoc do). */
+    private fun openRelated(h: SearchHit) {
+        val c = core ?: return
+        if (h.videoId.startsWith("local:")) {
+            toast("Bài trong máy không có bài giống")
+            return
+        }
+        val cur = c.controller.search.value.query
+        if (!SearchService.isSubQuery(cur)) {
+            plReturn = cur.takeIf { it.isNotEmpty() }
+            plReturnHome = homeMode
+        }
+        SearchService.setTitle("rel:" + h.videoId, h.title)
+        tvSearch("rel:" + h.videoId)
+    }
+
+    /** O tron co anh (lay anh bai gan nhat cua kenh): OK = mo tat ca video cua kenh. */
+    private fun channelCircle(name: String, videoId: String): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.setPadding(p(8), p(8), p(8), p(6))
+        focusable(col, box(Color.TRANSPARENT, 22), box(FOCUS_CARD, 22, 4, CYAN))
+        val iv = ImageView(this)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+        val circle = GradientDrawable()
+        circle.shape = GradientDrawable.OVAL
+        circle.setColor(THUMB)
+        iv.background = circle
+        iv.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        iv.clipToOutline = true
+        col.addView(iv, lin(p(104), p(104)))
+        val nm = lbl(name, 18, TXT, true, 1)
+        nm.gravity = Gravity.CENTER
+        col.addView(nm, lin(p(128), -2, t = 6))
+        Img.load(iv, Util.thumb(videoId))
+        col.setOnClickListener { openChannel(SearchHit(videoId, "", name, 0)) }
+        return col
+    }
+
+    // ------------------------------------------------------------------ trang chu (nghe gan day / nghe nhieu / bai moi)
+
+    private fun hasHomeContent(c: Core): Boolean =
+        PlayHistory.size() > 0 || favs.isNotEmpty() || favChannels.isNotEmpty() || Subs.load(c.settings.sp).isNotEmpty()
+
+    private fun leaveHomeMode() {
+        if (!homeMode) return
+        homeMode = false
+        homeJob?.cancel()
+        homeToken++
+        shownQuery = ""; shownCount = 0; shownFirst = null
+        gridBox.removeAllViews()
+        cardViews.clear()
+    }
+
+    private fun showHome() {
+        val c = core ?: return
+        searchJob?.cancel()
+        hideSuggest()
+        hideFilterBar()
+        if (favMode) leaveFavMode()
+        homeMode = true
+        homeSearchQuery = c.controller.search.value.query
+        selCat = -1
+        renderCats()
+        renderHome()
+    }
+
+    private fun hideSection(sec: Pair<TextView, LinearLayout>) {
+        sec.first.visibility = View.GONE
+        sec.second.visibility = View.GONE
+    }
+
+    private fun renderHome() {
+        val c = core ?: return
+        homeJob?.cancel()
+        val token = ++homeToken
+        val sp = c.settings.sp
+        gridBox.removeAllViews()
+        cardViews.clear()
+        moreView = null
+        shownQuery = "\u0000home"; shownCount = -1; shownFirst = null
+        status.text = "Trang chủ · OK: thêm vào hàng đợi · giữ OK: menu"
+        val cols = gridCols
+        var idx = 0
+        val shownIds = HashSet<String>()
+        var firstChip: View? = null
+
+        fun fillRows(box: LinearLayout, hits: List<SearchHit>) {
+            var i = 0
+            while (i < hits.size) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                for (k in 0 until cols) {
+                    val j = i + k
+                    if (j < hits.size) {
+                        val cv = makeCard(hits[j], idx)
+                        idx++
+                        row.addView(cv, lin(cardW, -2, r = if (k < cols - 1) 14 else 0))
+                        cardViews.add(cv)
+                    } else row.addView(View(this), lin(cardW, 1))
+                }
+                box.addView(row, lin(-1, -2, b = 14))
+                i += cols
+            }
+        }
+
+        fun clearBox(box: LinearLayout) {
+            for (r in 0 until box.childCount) {
+                val row = box.getChildAt(r) as? ViewGroup ?: continue
+                for (k in 0 until row.childCount) cardViews.remove(row.getChildAt(k))
+            }
+            box.removeAllViews()
+        }
+
+        fun section(title: String): Pair<TextView, LinearLayout> {
+            val lab = lbl(title, 26, TXT, true, 1)
+            lab.setPadding(p(8), 0, 0, 0)
+            gridBox.addView(lab, lin(-1, -2, t = 6, b = 8))
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            gridBox.addView(box, lin(-1, -2))
+            return Pair(lab, box)
+        }
+
+        val mixHome = lbl("🔀  Mix của tôi · phát ngẫu nhiên các bài hay nghe, không cần gõ", 26, Color.WHITE, true, 1)
+        mixHome.gravity = Gravity.CENTER
+        focusable(mixHome, box(0xFF5E35B1.toInt(), 24), box(0xFF5E35B1.toInt(), 24, 4, CYAN))
+        mixHome.setOnClickListener { playMyMix() }
+        gridBox.addView(mixHome, lin(-1, p(72), b = 12))
+        firstChip = mixHome
+
+        // Hang chip "Tim nhanh" (sua/xoa duoc). The loai hay tim vao khung gio nay (sang/chieu/toi/khuya) duoc day len dau, co dau 🕒.
+        val ordered = TimeHabits.order(sp, QuickChips.load(sp))
+        val quick = ordered.first
+        val promoted = ordered.second
+        fun newChipRow(): Pair<android.widget.HorizontalScrollView, LinearLayout> {
+            val sc2 = android.widget.HorizontalScrollView(this)
+            sc2.isHorizontalScrollBarEnabled = false
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            sc2.addView(r, FrameLayout.LayoutParams(-2, -2))
+            return Pair(sc2, r)
+        }
+        fun chip(rowBox: LinearLayout, text: String, onLong: (() -> Unit)?, onOk: () -> Unit) {
+            val tv = lbl(text, 22, TXT, true, 1)
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(p(22), 0, p(22), 0)
+            tv.maxWidth = p(420)
+            focusable(tv, box(PANEL, 28, 2, BORDER), box(FOCUS_CARD, 28, 4, CYAN))
+            tv.setOnClickListener { onOk() }
+            if (onLong != null) tv.setOnLongClickListener { onLong(); true }
+            rowBox.addView(tv, lin(-2, p(52), r = 12))
+            if (firstChip == null) firstChip = tv
+        }
+        val quickRow = newChipRow()
+        for (qc in quick) chip(quickRow.second, (if (qc.name in promoted) "🕒  " else "⚡  ") + qc.name, { showQuickMenu(qc) }) { pickQuery(qc.q) }
+        if (quick.isEmpty()) chip(quickRow.second, "↺  Khôi phục Tìm nhanh", null) {
+            QuickChips.reset(sp)
+            renderHome()
+        }
+        gridBox.addView(quickRow.first, lin(-1, p(60), b = 12))
+
+        // Hang "Tim lai": 5 cum da tim gan day hoac tim nhieu nhat, OK la tim lai. Giu OK de ghim / them vao Tim nhanh.
+        val recall = QueryStats.recall(sp, 5)
+        if (recall.isNotEmpty()) {
+            val rLab = lbl("🔁  Tìm lại", 26, TXT, true, 1)
+            rLab.setPadding(p(8), 0, 0, 0)
+            gridBox.addView(rLab, lin(-1, -2, t = 2, b = 6))
+            val recallRow = newChipRow()
+            for (q in recall) chip(recallRow.second, q, { showQueryChipMenu(q) }) { pickQuery(q) }
+            gridBox.addView(recallRow.first, lin(-1, p(60), b = 12))
+        }
+
+        // Hang o tron: ca si / kenh hay nghe (tu lich su nghe + kenh yeu thich)
+        val chans = ArrayList<Pair<String, String>>()
+        val seenCh = HashSet<String>()
+        for (f in favChannels) if (seenCh.add(TextNorm.norm(f.name))) chans.add(Pair(f.name, f.videoId))
+        for (ch in PlayHistory.topChannels(12)) if (seenCh.add(TextNorm.norm(ch.first))) chans.add(ch)
+        if (chans.isNotEmpty()) {
+            val chLab = lbl("🎤  Ca sĩ / kênh bạn hay nghe", 26, TXT, true, 1)
+            chLab.setPadding(p(8), 0, 0, 0)
+            gridBox.addView(chLab, lin(-1, -2, t = 2, b = 6))
+            val hs2 = android.widget.HorizontalScrollView(this)
+            hs2.isHorizontalScrollBarEnabled = false
+            val circRow = LinearLayout(this)
+            circRow.orientation = LinearLayout.HORIZONTAL
+            hs2.addView(circRow, FrameLayout.LayoutParams(-2, -2))
+            for (ch in chans.take(12)) circRow.addView(channelCircle(ch.first, ch.second), lin(p(144), -2, r = 8))
+            gridBox.addView(hs2, lin(-1, -2, b = 12))
+        }
+
+        val recent = PlayHistory.recent(cols * 2)
+        if (recent.isNotEmpty()) {
+            val hits = recent.map { it.toHit() }
+            for (h in hits) shownIds.add(h.videoId)
+            fillRows(section("🕘  Nghe gần đây").second, hits)
+        }
+        val top = PlayHistory.top(cols * 2, 2, shownIds)
+        if (top.isNotEmpty()) {
+            val hits = top.map { it.toHit() }
+            for (h in hits) shownIds.add(h.videoId)
+            fillRows(section("🔥  Nghe nhiều nhất").second, hits)
+        }
+        val favShow = favs.filter { it.videoId !in shownIds }.take(cols * 2)
+        if (favShow.isNotEmpty()) {
+            for (h in favShow) shownIds.add(h.videoId)
+            fillRows(section("❤  Video yêu thích").second, favShow)
+        }
+
+        val favChSnap = ArrayList(favChannels)
+        val feedTitle = "🆕  Bài mới từ kênh bạn thích"
+        val relTitle = "✨  Gợi ý cho bạn"
+        val feedSec = section(feedTitle)
+        val relSec = section(relTitle)
+        val hasFeed = HomeFeed.hasFeedSources(sp, favChSnap)
+        val hasRel = PlayHistory.size() > 0
+        if (!hasFeed) hideSection(feedSec)
+        if (!hasRel) hideSection(relSec)
+
+        if (recent.isEmpty() && favShow.isEmpty() && !hasFeed) {
+            gridBox.addView(
+                lbl(
+                    "Chưa có gì ở đây. Nghe vài bài, thả tim bài thích, hoặc nhập lịch sử YouTube bằng nút bên dưới. " +
+                        "Trang chủ sẽ tự gợi ý nhạc bạn hay nghe, không cần đăng nhập.",
+                    24, MUTED, false, 4
+                ),
+                lin(-1, -2, l = 8, t = 12, b = 16)
+            )
+        }
+
+        // Nut cuoi trang
+        fun footBtn(text: String, act: () -> Unit): TextView {
+            val b = lbl(text, 22, TXT, true, 1)
+            b.gravity = Gravity.CENTER
+            focusable(b, box(PANEL, 20, 2, BORDER), box(FOCUS_CARD, 20, 4, CYAN))
+            b.setOnClickListener { act() }
+            return b
+        }
+        val foot = LinearLayout(this)
+        foot.orientation = LinearLayout.HORIZONTAL
+        foot.addView(footBtn("📥  Nhập lịch sử YouTube") { pickTakeout() }, lin(0, p(60), 1f, r = 12))
+        foot.addView(footBtn("↻  Làm mới") {
+            HomeFeed.clearCache(sp)
+            renderHome()
+        }, lin(0, p(60), 1f, r = 12))
+        foot.addView(footBtn("🗑  Xoá lịch sử nghe") {
+            confirmDanger("XOÁ LỊCH SỬ NGHE?", "Nghe gần đây & nghe nhiều", "Không ảnh hưởng Yêu thích và danh sách phát đã lưu.", "XOÁ") {
+                PlayHistory.clear()
+                HomeFeed.clearCache(sp)
+                toast("Đã xoá lịch sử nghe")
+                if (homeMode) renderHome()
+            }
+        }, lin(0, p(60), 1f))
+        gridBox.addView(foot, lin(-1, -2, t = 8, b = 6))
+        val blockedN = Blocked.all().size
+        if (blockedN > 0) {
+            gridBox.addView(footBtn("🚫  Danh sách tránh ($blockedN) · bỏ chặn bài / kênh") { showBlockedList() }, lin(-1, p(60), b = 6))
+        }
+        gridBox.addView(
+            lbl("Mẹo: trên điện thoại mở Menu ☰ → “Nhập lịch sử YouTube” để gửi file Takeout lên TV (xem HUONG_DAN.md).", 18, MUTED, false, 2),
+            lin(-1, -2, l = 8, b = 12)
+        )
+
+        // Phan can mang (bai moi tu kenh, goi y lien quan) tai ngam, hien khi xong
+        suspend fun loadSection(
+            sec: Pair<TextView, LinearLayout>, title: String, cached: HomeFeed.Cached?, maxN: Int,
+            fetch: ((List<SearchHit>) -> Unit) -> List<SearchHit>
+        ) {
+            fun show(hits: List<SearchHit>) {
+                val l = hits.filter { it.videoId !in shownIds && !Blocked.isBlocked(it) }.distinctBy { it.videoId }.take(maxN)
+                // dang chon trong muc nay thi khong ve lai, tranh mat vi tri chon
+                if (l.isNotEmpty() && !sec.second.hasFocus()) {
+                    clearBox(sec.second)
+                    fillRows(sec.second, l)
+                }
+            }
+            if (cached != null) show(cached.hits)
+            if (cached != null && cached.fresh()) {
+                if (sec.second.childCount == 0) hideSection(sec)
+                return
+            }
+            sec.first.text = "$title · đang cập nhật…"
+            val acc = ArrayList<SearchHit>()
+            val fresh = withContext(Dispatchers.IO) {
+                fetch { part ->
+                    if (cached == null) runOnUiThread {
+                        if (token == homeToken) {
+                            acc.addAll(part)
+                            show(acc)
+                        }
+                    }
+                }
+            }
+            if (token != homeToken) return
+            sec.first.text = title
+            show(fresh)
+            if (sec.second.childCount == 0) hideSection(sec)
+        }
+
+        homeJob = scope.launch {
+            if (hasFeed) launch {
+                try {
+                    loadSection(feedSec, feedTitle, HomeFeed.cachedFeed(sp), cols * 3) { onPart ->
+                        HomeFeed.buildFeed(sp, favChSnap, onPart)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    CrashLog.soft("HOME-FEED", e)
+                    if (token == homeToken && feedSec.second.childCount == 0) hideSection(feedSec)
+                }
+            }
+            if (hasRel) launch {
+                try {
+                    loadSection(relSec, relTitle, HomeFeed.cachedRelated(sp), cols * 2) { onPart ->
+                        HomeFeed.buildRelated(sp, onPart)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    CrashLog.soft("HOME-REL", e)
+                    if (token == homeToken && relSec.second.childCount == 0) hideSection(relSec)
+                }
+            }
+        }
+
+        if (!fullscreen) {
+            val target: View? = cardViews.firstOrNull() ?: firstChip
+            target?.post { target.requestFocus() }
+        }
+    }
+
+    /** "Mix cua toi": 1 bam = thay hang doi bang ~60 bai hay nghe (nghe nhieu uu tien hon) xao tron, phat ngay. */
+    private fun playMyMix() {
+        val c = core ?: return
+        val w = HashMap<String, Double>()
+        val hit = HashMap<String, SearchHit>()
+        for (e in PlayHistory.all()) {
+            if (e.title.isBlank() || Blocked.isBlocked(e.toHit())) continue
+            hit[e.videoId] = e.toHit()
+            w[e.videoId] = (e.total + 1).toDouble()
+        }
+        for (h in favs) {
+            if (h.kind != "video" || Blocked.isBlocked(h)) continue
+            if (!hit.containsKey(h.videoId)) hit[h.videoId] = h
+            w[h.videoId] = (w[h.videoId] ?: 0.0) + 2.0
+        }
+        if (hit.isEmpty()) {
+            toast("Chưa có bài hay nghe. Nghe vài bài, thả tim bài thích hoặc nhập lịch sử YouTube trước nhé")
+            return
+        }
+        // lay mau co trong so khong lap: khoa = random^(1/trong so), bai nghe nhieu co khoa lon hon
+        val picked = hit.keys.sortedByDescending { Math.pow(Math.random(), 1.0 / (w[it] ?: 1.0)) }
+            .take(60).mapNotNull { hit[it] }
+        val n = c.controller.replaceAndPlay(picked, "TV")
+        toast(if (n > 0) "Mix của tôi: $n bài ngẫu nhiên" else "Không tạo được Mix")
+    }
+
+    // ------------------------------------------------------------------ nhap lich su YouTube (Google Takeout) tren TV
+
+    private fun pickTakeout() {
+        pauseForPicker()
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "*/*"
+        try {
+            startActivityForResult(i, REQ_PICK_TAKEOUT)
+        } catch (e: Exception) {
+            toast("TV này chưa hỗ trợ chọn file. Dùng điện thoại: Menu ☰ → Nhập lịch sử YouTube")
+            resumeAfterVoice()
+        }
+    }
+
+    private fun importTakeoutUri(u: android.net.Uri) {
+        val c = core ?: return
+        Toast.makeText(this, "Đang đọc file lịch sử…", Toast.LENGTH_LONG).show()
+        val name = u.lastPathSegment ?: "file"
+        scope.launch {
+            val msg: String = withContext(Dispatchers.IO) {
+                try {
+                    val res = TakeoutResult()
+                    val ins = contentResolver.openInputStream(u) ?: throw java.io.IOException("không mở được file")
+                    ins.use { Takeout.parse(name, it, res) }
+                    Takeout.apply(c.settings.sp, res).message
+                } catch (e: Throwable) {
+                    "Không đọc được file: " + (e.message ?: e.javaClass.simpleName).take(100)
+                }
+            }
+            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            if (homeMode && dialogs == 0) renderHome()
+        }
     }
 
     // ------------------------------------------------------------------ phim remote TV
@@ -3590,6 +4585,12 @@ class MainActivity : Activity(), IframeHost {
                 }
                 return true
             }
+        }
+        if (isBlackout()) {
+            // Phim play/pause/next van dieu khien nhac, khong lam hien man hinh; phim khac: hien lai giao dien
+            if (isMediaKey(e.keyCode)) return super.dispatchKeyEvent(e)
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) blackoutOff()
+            return true
         }
         if (e.action == KeyEvent.ACTION_DOWN && e.keyCode == KeyEvent.KEYCODE_DPAD_UP && !fullscreen && dialogs == 0) {
             val f = currentFocus

@@ -4,6 +4,7 @@
   // ------------------------------------------------------------ i18n
   var T = {
     en: {
+      imp_btn: 'Import YouTube history (Takeout)', imp_help: 'Pick the Google Takeout .zip (or watch-history .json / subscriptions.csv). The TV then shows your music on the home screen without signing in.', imp_uploading: 'Sending to the TV…', imp_done: 'Imported', imp_fail: 'Import failed',
       cats_title: 'TV categories', cats_btn: 'Manage categories (TV)', cat_name_ph: 'Category name (e.g. Bolero)', cat_q_ph: 'Search keyword (optional, default = name)', cat_add: 'Add category', cat_save: 'Save', cat_reset: 'Restore default categories', cat_del_confirm: 'Delete this category?', cat_empty: 'No categories yet.', cat_dup: 'This category already exists', cat_changed: 'The list was changed elsewhere. Reloaded.', cat_saved: 'Saved', cat_deleted: 'Deleted', cat_edit: 'Edit', cat_up: 'Move up', cat_down: 'Move down', cat_search: 'Tap the name to search it',
       search_ph: 'Search song / paste YouTube link', tab_search: 'SEARCH', tab_queue: 'QUEUE',
       add: 'Add', added: 'Added: ', in_queue: 'In queue', play_next: 'Play next', play_now: 'Play now',
@@ -39,6 +40,7 @@
       q6: 'Absolutely fire! 🔥', q7: 'Golden voice! 🌟', q8: 'Keep singing! 🎶', q9: 'Better than the original! 😍', q10: 'One more song! 🙌', q11: 'Happy New Year! 🧧', q12: 'Congrats on the wedding! 💍', q13: 'Happy housewarming! 🏠', q14: 'Happy birthday to our elder! 🎂', q15: 'Cheers to good health! 🥂', q16: 'Bottoms up! 🍻', q17: 'Perfect score! 💯', q18: 'Goosebumps! 😳', q19: 'Play something upbeat! 💃', q20: 'Next song please! ⏭️', q21: 'Turn it up! 🔊', q22: 'A bit quieter please! 🔉', q23: 'Sing along everyone! 🎤', q24: 'Mic is free, who is next? 🎙️', q25: 'Thank you all! 🙏', q26: 'Love you all! 💖', q27: 'So much fun! 🥳', q28: 'Top of the top! 👑', q29: 'Hello everyone! 👋', q30: 'Have fun everyone! 🌈', q31: 'This song is mine! 😎', q32: 'Sing it again! 🔁', q33: 'Everyone sounds great! 💫', q34: 'Time to eat! 🍽️', q35: 'See you next song! 👋'
     },
     vi: {
+      imp_btn: 'Nhập lịch sử YouTube (Takeout)', imp_help: 'Chọn file .zip Takeout của Google (hoặc file lịch sử xem .json, subscriptions.csv). TV sẽ hiện nhạc bạn hay nghe ở trang chủ mà không cần đăng nhập.', imp_uploading: 'Đang gửi lên TV…', imp_done: 'Đã nhập', imp_fail: 'Nhập không thành công',
       cats_title: 'Thể loại trên TV', cats_btn: 'Quản lý thể loại (TV)', cat_name_ph: 'Tên thể loại (vd: Bolero)', cat_q_ph: 'Từ khoá tìm (không bắt buộc, mặc định = tên)', cat_add: 'Thêm thể loại', cat_save: 'Lưu', cat_reset: 'Khôi phục thể loại mặc định', cat_del_confirm: 'Xoá thể loại này?', cat_empty: 'Chưa có thể loại nào.', cat_dup: 'Thể loại này đã có', cat_changed: 'Danh sách vừa được đổi ở nơi khác. Đã tải lại.', cat_saved: 'Đã lưu', cat_deleted: 'Đã xoá', cat_edit: 'Sửa', cat_up: 'Lên', cat_down: 'Xuống', cat_search: 'Chạm tên để tìm bài',
       search_ph: 'Tìm bài hát / dán link YouTube', tab_search: 'TÌM KIẾM', tab_queue: 'DANH SÁCH',
       add: 'Thêm', added: 'Đã thêm: ', in_queue: 'Đã chọn', play_next: 'Phát tiếp theo', play_now: 'Phát ngay',
@@ -1091,6 +1093,8 @@
     $('d-vol-l').textContent = t('volume_slider');
     $('d-res-l').textContent = t('res_play');
     $('d-reset').textContent = t('reset_pairing');
+    $('d-import').textContent = t('imp_btn');
+    $('d-import-help').textContent = t('imp_help');
     $('d-close').textContent = t('close');
     $('donate-text').textContent = t('donate_text');
     $('y-title').textContent = t('source') + ': ' + t('yt_src');
@@ -1186,6 +1190,36 @@
     $('c-reset').textContent = t('cat_reset'); $('c-close').textContent = t('close'); $('c-cancel').textContent = t('cancel');
     catResetForm(); renderCats(); closeAll(); openSheet('sheet-cats'); loadCats();
   }
+  function importOne(file) {
+    var fd = new FormData();
+    fd.append('file', file, file.name);
+    var h = { 'X-Device': encodeURIComponent(device) };
+    if (token) h['Authorization'] = 'Bearer ' + token;
+    return fetch('/api/history/import', { method: 'POST', headers: h, body: fd, credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error((j.error && j.error.message) || t('imp_fail'));
+          return j;
+        });
+      });
+  }
+  function wireImport() {
+    var btn = $('d-import'), inp = $('d-import-file');
+    btn.textContent = t('imp_btn');
+    $('d-import-help').textContent = t('imp_help');
+    btn.addEventListener('click', function () { inp.value = ''; inp.click(); });
+    inp.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(inp.files || []);
+      if (!files.length) return;
+      toast(t('imp_uploading'));
+      var chain = Promise.resolve(), msgs = [];
+      files.forEach(function (f) {
+        chain = chain.then(function () { return importOne(f); }).then(function (j) { if (j && j.message) msgs.push(j.message); });
+      });
+      chain.then(function () { toast(msgs.length ? msgs[msgs.length - 1] : t('imp_done')); })
+        .catch(function (e) { toast(t('imp_fail') + ': ' + ((e && e.message) || '')); });
+    });
+  }
   function wireCats() {
     $('d-cats').textContent = t('cats_btn');
     $('d-cats').addEventListener('click', openCats);
@@ -1205,6 +1239,7 @@
   // ------------------------------------------------------------ wire up
   function init() {
     wireCats();
+    wireImport();
     setIcon('b-play', 'play'); setIcon('b-next', 'next'); setIcon('b-replay', 'replay'); setIcon('b-mic', 'mic'); setIcon('q-mic', 'mic');
     setIcon('b-vdown', 'vdown'); setIcon('b-vup', 'vup'); setIcon('b-react', 'react'); setIcon('b-add', 'link');
     $('d-lang').value = lang;

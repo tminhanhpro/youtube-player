@@ -100,6 +100,8 @@ class Controller(
         private set
     fun bumpFavVersion() { favVersion++ }
     fun noteFavsChangedByRemote() { favVersion++; favsUpdated.tryEmit(Unit) }
+    /** Vua nhap lich su (tu dien thoai hoac file) -> TV bao ket qua va nap lai trang chu. */
+    val historyImported = MutableSharedFlow<String>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val messages = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     fun message(sender: String, text: String) { messages.tryEmit(Pair(sender, text)) }
 
@@ -258,10 +260,34 @@ class Controller(
             try {
                 onSystemVolumeChanged()
                 tick()
+                trackListening()
             } catch (e: Exception) {
                 // never let the watchdog die
             }
             handler.postDelayed(this, 1000)
+        }
+    }
+
+    // ---- lich su nghe: bai do nguoi dung chon va da phat >= 20 giay thi ghi vao PlayHistory ----
+    private var listenId = ""
+    private var listenSecs = 0
+    private var listenDone = false
+
+    private fun trackListening() {
+        val item = current ?: return
+        if (item.itemId != listenId) {
+            listenId = item.itemId
+            listenSecs = 0
+            listenDone = false
+        }
+        if (listenDone || state != PState.PLAYING) return
+        listenSecs++
+        if (listenSecs >= 20) {
+            listenDone = true
+            // chi tinh bai nguoi dung chon (khong tinh bai tu phat luc hang doi trong) va chi video YouTube that
+            if (item.source == "USER" && Util.parseVideoId(item.videoId) == item.videoId) {
+                PlayHistory.record(item.videoId, item.title, item.channel, item.durationSec)
+            }
         }
     }
 
@@ -329,6 +355,7 @@ class Controller(
     }
 
     fun start() {
+        PlayHistory.init(app)
         restore()
         try {
             val f = IntentFilter("android.media.VOLUME_CHANGED_ACTION")

@@ -371,17 +371,19 @@ object SearchService {
     }
 
     private val PL_ID = Regex("^[A-Za-z0-9_-]{2,64}$")
+    private val UC_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
     private val titles = ConcurrentHashMap<String, String>()
 
     /** Tu khoa dang mo playlist co dang "pl:<ma>" - hien ten playlist thay vi ma. */
     fun displayQuery(q: String): String = when {
         q.startsWith("pl:") -> titles[q.substring(3)]?.takeIf { it.isNotEmpty() } ?: "Danh sách phát"
-        q.startsWith("ch:") -> "Kênh: " + (titles[q]?.takeIf { it.isNotEmpty() } ?: "…")
+        q.startsWith("rel:") -> "Bài giống: " + (titles[q]?.takeIf { it.isNotEmpty() } ?: "…")
+        q.startsWith("ch:") || q.startsWith("uc:") -> "Kênh: " + (titles[q]?.takeIf { it.isNotEmpty() } ?: "…")
         else -> q
     }
 
     /** Tu khoa dang \"pl:\" (xem trong playlist) hoac \"ch:\" (xem video cua kenh). */
-    fun isSubQuery(q: String): Boolean = q.startsWith("pl:") || q.startsWith("ch:")
+    fun isSubQuery(q: String): Boolean = q.startsWith("pl:") || q.startsWith("ch:") || q.startsWith("uc:") || q.startsWith("rel:")
 
     private fun newExtractor(q: String): ListExtractor<out InfoItem> {
         val svc = ServiceList.YouTube
@@ -399,6 +401,17 @@ object SearchService {
             val ch = svc.getChannelExtractor(chUrl)
             ch.fetchPage()
             titles[q] = try { ch.name ?: info.uploaderName ?: "" } catch (e: Throwable) { info.uploaderName ?: "" }
+            val tab = ch.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.VIDEOS) }
+                ?: throw IllegalStateException("kênh không có tab Video")
+            return svc.getChannelTabExtractor(tab)
+        }
+        if (q.startsWith("uc:")) {
+            // "uc:<ma kenh UC...>": tai video cua kenh theo ma kenh (kenh dang ky nhap tu Takeout)
+            val cid = q.substring(3)
+            if (!UC_ID.matches(cid)) throw IllegalArgumentException("bad channel id")
+            val ch = svc.getChannelExtractor("https://www.youtube.com/channel/$cid")
+            ch.fetchPage()
+            titles[q] = try { ch.name ?: "" } catch (e: Throwable) { "" }
             val tab = ch.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.VIDEOS) }
                 ?: throw IllegalStateException("kênh không có tab Video")
             return svc.getChannelTabExtractor(tab)
@@ -427,7 +440,13 @@ object SearchService {
     }
 
     /** Blocking. Returns (hits for that page, hasMore). Khong gioi han so trang: cuon toi dau tai toi do. */
+    fun setTitle(key: String, title: String) {
+        titles[key] = title
+    }
+
     fun search(query: String, page: Int, karaoke: Boolean): Pair<List<SearchHit>, Boolean> {
+        // "rel:<ma video>": cac bai giong bai nay (lien quan), khong co trang tiep theo
+        if (query.startsWith("rel:")) return Pair(if (page == 0) related(query.substring(4), 30) else emptyList(), false)
         return try {
             guard { searchImpl(query, page, karaoke) }
         } catch (e: Throwable) {
@@ -438,6 +457,33 @@ object SearchService {
             val low = q.lowercase()
             if (karaoke && !low.contains("karaoke") && !low.contains("beat")) q += " karaoke"
             YtScrape.searchPage(q, page)
+        }
+    }
+
+    /** Video lien quan toi 1 video (YouTube goi y ben canh video). Loi -> danh sach rong. Goi tu luong IO. */
+    fun related(videoId: String, max: Int): List<SearchHit> {
+        if (!PL_ID.matches(videoId)) return emptyList()
+        return try {
+            guard {
+                val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
+                // doc bang reflection de khong phu thuoc ten ham giua cac ban NewPipe (getRelatedItems / getRelatedStreams)
+                val m = try {
+                    info.javaClass.getMethod("getRelatedItems")
+                } catch (e: NoSuchMethodException) {
+                    info.javaClass.getMethod("getRelatedStreams")
+                }
+                val items = m.invoke(info) as? List<*> ?: emptyList<Any>()
+                val out = ArrayList<SearchHit>()
+                for (x in items) {
+                    val ii = x as? InfoItem ?: continue
+                    val h = toHit(ii) ?: continue
+                    if (h.kind == "video" && h.videoId != videoId && !Blocked.isBlocked(h) && out.none { o -> o.videoId == h.videoId }) out.add(h)
+                    if (out.size >= max) break
+                }
+                out
+            }
+        } catch (e: Throwable) {
+            emptyList()
         }
     }
 

@@ -190,6 +190,12 @@ class IconView(ctx: Context, var kind: String, var color: Int = Color.WHITE) : V
                     c.drawLine(x1, y1, x2, y2, line)
                 }
             }
+            "power" -> {
+                val a = Path()
+                a.addArc(RectF(4.5f, 4.5f, 19.5f, 19.5f), -60f, 300f)
+                c.drawPath(a, line)
+                c.drawLine(12f, 3f, 12f, 11.5f, line)
+            }
         }
         c.restore()
     }

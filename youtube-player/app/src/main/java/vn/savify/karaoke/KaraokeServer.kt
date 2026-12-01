@@ -402,6 +402,8 @@ class KaraokeServer(
                 return catsReply()
             }
 
+            method == Method.POST && p0 == "history" && p1 == "import" -> return importHistory(s)
+
             method == Method.GET && p0 == "favs" -> return favsReply()
 
             method == Method.POST && p0 == "favs" -> {
@@ -498,12 +500,43 @@ class KaraokeServer(
         return Pair(out, false)
     }
 
+    /**
+     * Dien thoai tai file Google Takeout len TV (multipart, truong "file"): .zip, lich su .json/.html, subscriptions.csv.
+     * TV doc va ghi vao lich su nghe / lich su tim kiem / kenh dang ky.
+     */
+    private fun importHistory(s: IHTTPSession): Response {
+        val len = s.headers["content-length"]?.toLongOrNull() ?: 0L
+        if (len > 400L * 1024 * 1024) throw ApiError(413, "BODY_TOO_LARGE", "File quá lớn")
+        val files = HashMap<String, String>()
+        try {
+            s.parseBody(files)
+        } catch (e: Exception) {
+            throw ApiError(400, "INVALID_BODY", "Tải file lên không thành công")
+        }
+        val path = files["file"] ?: throw ApiError(400, "INVALID_BODY", "Chưa chọn file")
+        val name = s.parms["file"] ?: "upload"
+        val res = TakeoutResult()
+        try {
+            java.io.FileInputStream(path).use { Takeout.parse(name, it, res) }
+        } catch (e: Throwable) {
+            CrashLog.soft("IMPORT-TAKEOUT", e)
+            throw ApiError(400, "INVALID_FILE", "Không đọc được file: " + (e.message ?: e.javaClass.simpleName).take(120))
+        }
+        val sum = Takeout.apply(settings.sp, res)
+        ctl.historyImported.tryEmit(sum.message)
+        return json(
+            JSONObject().put("ok", true).put("message", sum.message)
+                .put("videos", sum.videos).put("queries", sum.queries).put("subs", sum.subs)
+        )
+    }
+
     private fun search(s: IHTTPSession): Response {
         val q = (s.parms["q"] ?: "").trim()
         if (q.isEmpty() || q.length > 200) throw ApiError(400, "INVALID_QUERY", "Query must be 1-200 chars")
         val page = (s.parms["page"] ?: "0").toIntOrNull()?.coerceIn(0, 100000) ?: 0
         val karaoke = (s.parms["karaoke"] ?: "0") != "0"
         val chan = (s.parms["channel"] ?: "").trim().take(100)
+        if (page == 0 && chan.isEmpty()) SearchHistory.add(settings.sp, q) // nho cum da tim de TV goi y lan sau
         if (page == 0) ctl.searchBegin(q, "remote") else ctl.searchLoadingMore()
         val res = try {
             if (chan.isNotEmpty()) searchByChannel(q, chan, page, karaoke) else SearchService.search(q, page, karaoke)
