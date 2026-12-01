@@ -277,20 +277,6 @@ object SearchHistory {
         return n
     }
 
-    /** Bo 1 kenh dang ky (nhap tu Takeout) theo ten. Tra ve true neu co bo. */
-    @Synchronized
-    fun removeByName(sp: SharedPreferences, name: String): Boolean {
-        val list = load(sp)
-        val key = TextNorm.norm(name)
-        val before = list.size
-        list.removeAll { TextNorm.norm(it.name) == key }
-        if (list.size == before) return false
-        val arr = JSONArray()
-        for (s in list) arr.put(JSONObject().put("i", s.id).put("n", s.name))
-        sp.edit().putString(KEY, arr.toString()).apply()
-        return true
-    }
-
     @Synchronized
     fun clear(sp: SharedPreferences) {
         sp.edit().remove(KEY).apply()
@@ -533,6 +519,20 @@ object Subs {
         for (s in list.take(MAX)) arr.put(JSONObject().put("i", s.id).put("n", s.name))
         sp.edit().putString(KEY, arr.toString()).apply()
         return n
+    }
+
+    /** Bo 1 kenh dang ky (nhap tu Takeout) theo ten. Tra ve true neu co bo. */
+    @Synchronized
+    fun removeByName(sp: SharedPreferences, name: String): Boolean {
+        val list = load(sp)
+        val key = TextNorm.norm(name)
+        val before = list.size
+        list.removeAll { TextNorm.norm(it.name) == key }
+        if (list.size == before) return false
+        val arr = JSONArray()
+        for (s in list) arr.put(JSONObject().put("i", s.id).put("n", s.name))
+        sp.edit().putString(KEY, arr.toString()).apply()
+        return true
     }
 
     @Synchronized

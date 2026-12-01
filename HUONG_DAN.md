@@ -74,9 +74,10 @@ Lệnh từ điện thoại (thêm bài, âm lượng, thả tim, tin nhắn…)
 - **Chất lượng phát mặc định 1080p** (đổi được trong Cài đặt: 360/480/720/1080).
 - **Đổi Cài đặt có hiệu lực ngay**: đổi trình phát / độ phân giải → bài đang phát tự tải lại và phát tiếp từ vị trí hiện tại; bật/tắt tự phát gợi ý, số bài mỗi hàng, tự phóng lớn cũng áp dụng liền (không cần thoát app).
 
-## Kênh yêu thích
-- Giữ **OK** (hoặc MENU) trên một bài → **⭐ Thêm kênh vào Yêu thích** (hoặc **💔 Bỏ kênh khỏi Yêu thích**).
-- Bấm nút ❤ Yêu thích: các kênh đã lưu hiện thành các nút 📺 ở đầu trang. **OK** = xem toàn bộ video của kênh, **giữ OK** = bỏ kênh.
+## Đăng ký kênh (không cần đăng nhập)
+- Giữ **OK** (hoặc MENU) trên một bài → **🔔 Đăng ký kênh** (hoặc **🔕 Huỷ đăng ký kênh**). Đăng ký lưu ngay trong app, không cần tài khoản YouTube.
+- Bấm nút ❤ Yêu thích → tab **📺 Đăng ký**: gồm kênh đăng ký trong app và kênh nhập từ Google Takeout (một danh sách chung, không trùng tên; hiện tối đa 400 kênh đầu). **OK** = xem toàn bộ video của kênh, **giữ OK** = huỷ đăng ký (có hộp xác nhận).
+- Video mới của các kênh đăng ký hiện ở Trang chủ, mục **Bài mới từ kênh bạn đăng ký**.
 
 ## Báo bài tiếp theo
 Còn khoảng 20 giây là hết bài (và có bài kế tiếp: đầu hàng đợi, hoặc bài gợi ý tự phát khi hàng đợi trống), đầu màn hình hiện dải chữ chạy “♪ Bài tiếp theo: tên bài · kênh”, tự ẩn khi sang bài mới (chữ cỡ lớn, chạy chậm). Hiện cả khi video đang phóng lớn.
@@ -161,3 +162,30 @@ App không đăng nhập tài khoản YouTube nên không đọc được lịch
 - **Ít bài như này**: giữ OK (hoặc MENU) trên một bài → **🚫 Đừng gợi ý bài kiểu này** → chọn *Tránh cả kênh* hoặc *Chỉ tránh bài này*. **Bài giống bài này**, **Gợi ý cho bạn**, **Bài mới từ kênh bạn thích** và **Mix của tôi** sẽ tránh kênh/bài đó (kết quả tìm kiếm thường và Nghe gần đây không bị lọc). Bỏ chặn: Trang chủ → nút **🚫 Danh sách tránh** ở cuối trang → OK trên mục muốn bỏ chặn.
 - **Tìm lại** (Trang chủ): hàng 5 chip gồm 3 cụm tìm gần nhất + cụm tìm nhiều nhất (từ 2 lần), thiếu thì bù bằng cụm gần đây. OK là tìm lại; giữ OK để ghim thành thể loại hoặc thêm vào Tìm nhanh. Hàng Tìm nhanh không còn các chip 🕘 như trước.
 - **Nhớ giờ giấc theo thể loại**: mỗi lần tìm một cụm khớp chip **Tìm nhanh**, app đếm theo khung giờ (sáng 5–11h, chiều 11–17h, tối 17–22h, khuya 22–5h). Từ **2 lần** trở lên trong cùng khung giờ, chip đó được đẩy lên đầu hàng Tìm nhanh vào giờ đó (tối đa 3 chip, có dấu 🕒). Chưa đủ dữ liệu thì giữ thứ tự cũ.
+
+## Cập nhật: Gợi ý cho bạn (hot YouTube + hay xem), Đăng ký kênh, ẩn/hiện hàng chờ
+- **Gợi ý cho bạn khi tìm kiếm**: bấm OK vào ô tìm kiếm khi ô còn trống → ngoài cụm đã tìm và bài nghe gần đây còn có mục **✨ Gợi ý cho bạn** gồm tối đa 4 dòng xen kẽ **🔥 video hot trên YouTube** (mục Thịnh hành của YouTube, nếu không lấy được thì dùng kết quả tìm “nhạc hot nhất hiện nay”) và **⭐ video bạn hay xem** (nghe nhiều nhất trong lịch sử trên TV). OK trên dòng = thêm vào hàng đợi. Video hot tải ngầm lần đầu (lưu tạm 3 giờ); chưa có mạng thì chỉ hiện video hay xem.
+- **Gợi ý cho bạn ở Trang chủ**: nay gồm video hot YouTube + video hay xem + video liên quan, xen kẽ nhau; hiện cả khi chưa có lịch sử nghe. Nút *Làm mới* ở cuối trang tải lại cả video hot.
+- **Đăng ký kênh**: xem mục “Đăng ký kênh” ở trên (thay cho “Kênh yêu thích”).
+- **Nút ẩn/hiện hàng chờ** (biểu tượng danh sách + tam giác): nằm trong hàng nút tròn, **giữa nút Tải sẵn ⬇ và nút Tắt màn hình ⏻**. Bấm để ẩn cửa sổ HÀNG ĐỢI TIẾP THEO (nhạc vẫn phát, hàng đợi vẫn giữ nguyên) → lưới kết quả rộng ra và hiện **thêm 1 bài mỗi hàng** (vd đang 2 bài/hàng thì thành 3; tối đa 5). Bấm lần nữa để hiện lại hàng chờ. Khi đang ẩn biểu tượng có gạch chéo. Trạng thái không được nhớ: mở lại app hàng chờ luôn hiện.
+
+## Cập nhật: bảng chủ đề khi tìm kiếm, trang chủ gọn, Gợi ý cho bạn không giới hạn
+- **Bảng chủ đề khi bấm ô tìm kiếm**: ngay khi bàn phím hiện (ô còn trống), dưới ô nhập chữ xổ xuống **một hàng ngang** các nút: ✨ Gợi ý cho bạn · 🎵 Âm nhạc · 🎮 Game · 📰 Tin tức · ⚽ Thể thao · 🔴 Trực tiếp · 💄 Làm đẹp · 🎓 Học tập · 🎬 Phim · 😂 Hài · 🍳 Nấu ăn · ✈ Du lịch · 💻 Công nghệ · 👶 Thiếu nhi · 🚗 Xe cộ · 🎙 Podcast · 🌿 Thiên nhiên · 💪 Sức khỏe · 🐶 Thú cưng · 🧠 Khám phá. Bấm ↓ từ ô nhập để xuống hàng này, ←/→ để chọn, OK để xem ngay. **✨ Gợi ý cho bạn** mở trang riêng gồm video hot YouTube + video mới của kênh đăng ký/yêu thích + video bạn hay xem + video liên quan, cuộn xuống mãi không hết.
+- **Nút ẩn/hiện hàng chờ**: sau khi bấm, con tro remote **đứng yên trên nút đó** (không nhảy xuống các bài hát), bấm tiếp để hiện lại ngay.
+- **Trang chủ**: bấm 🏠 thì con trỏ nằm sẵn trên **🔀 Mix của tôi**. Đã bỏ mục *Video yêu thích* (đã có nút ❤ tròn) và hàng *Tìm lại* (các cụm như Nhạc trẻ … Trữ tình quê hương, đã có trong Danh Mục). Hàng **Tìm nhanh** chữ to hơn.
+- **Gợi ý cho bạn (Trang chủ)** nay là danh sách **không giới hạn**: cuộn gần cuối là tự tải thêm (hết nguồn cá nhân thì tìm thêm theo cụm hay tìm và các thể loại phổ biến). Mục này nằm cuối trang chủ.
+- **Mix của tôi hoạt động thế nào**: bấm 1 lần = **thay hàng đợi bằng khoảng 60 bài** lấy ngẫu nhiên từ lịch sử nghe + video yêu thích (bài nghe nhiều có cơ hội cao hơn, không lặp) rồi **phát ngay từ bài đầu**, hết bài này tự sang bài sau. Nếu chưa có lịch sử nghe/yêu thích thì báo “Chưa có bài hay nghe”.
+
+## Cập nhật tiếp: bảng chủ đề hiện ngay khi chọn ô tìm kiếm, tải thêm không giới hạn, đầu trang cố định
+- **Bảng chủ đề**: chỉ cần di chuyển remote tới ô tìm kiếm (chưa bấm OK, chưa có bàn phím) là hàng chip chủ đề hiện ngay để chọn (↓ xuống hàng chip).
+- **Gợi ý cho bạn** (ở Trang chủ và ở trang chip ✨): cuối danh sách có nút **⬇ Tải thêm video**; cuộn gần cuối hoặc tới nút này là tự tải thêm, bấm OK để tải thêm bất cứ lúc nào.
+- **Đầu trang cố định**: nút **🔀 Mix của tôi** và hàng **Tìm nhanh** nay nằm cố định phía trên lưới, cả ở Trang chủ lẫn trang kết quả tìm kiếm, nên bấm Tìm nhanh xong vẫn bấm ↑ lên lại được. (Ẩn khi xem Yêu thích, kênh, danh sách phát.)
+
+
+## Cập nhật: Gợi ý cho bạn nhanh hơn & dùng chung một nguồn, nút ✨ Gợi ý cho bạn, sửa remote
+- **Nút ✨ Gợi ý cho bạn** nằm ngay bên phải nút **🔀 Mix của tôi** (ở đầu Trang chủ/kết quả tìm và ở hàng nút tròn dưới ô tìm kiếm). Bấm: đang ở Trang chủ thì nhảy thẳng xuống phần gợi ý; ở nơi khác thì mở trang Gợi ý. Chip ✨ Gợi ý cho bạn trong bảng chủ đề khi tìm kiếm cũng đi cùng đường này.
+- **Một nguồn gợi ý duy nhất** cho Trang chủ, trang ✨, bảng gợi ý khi bấm ô tìm kiếm và nút Gợi ý: video hot + bài hay xem + kênh đăng ký/yêu thích + bài liên quan, hết thì tìm thêm theo cụm hay tìm và thể loại phổ biến.
+- **Tải nhanh hơn**: các nguồn mạng tải **song song** (4 luồng) thay vì lần lượt, nguồn nào chậm quá 14 giây thì bỏ qua; app **tải sẵn ngầm** vài chục video nên cuộn tới là có ngay, đổi trang qua lại không phải tải lại. Đã sửa chỗ khoá chung làm các lần tải kênh chặn mọi tìm kiếm khác. Ảnh thumbnail tải bằng 6 luồng và bỏ qua ảnh đã cuộn qua.
+- **Thumbnail to hơn** trong phần Gợi ý: khi hàng chờ đang hiện, hiển thị 2 cột thẻ lớn như lúc tìm kiếm (không bao giờ thu thành danh sách nhỏ 1 cột); ẩn hàng chờ thì tối đa 3 cột.
+- **Bảng chip + gợi ý khi vào ô tìm kiếm**: bảng nằm trong khung cuộn (cao tối đa ~60% màn hình). Vào ô tìm kiếm bấm **↓** là xuống hàng chip chủ đề, tiếp tục ↓ chọn các dòng gợi ý bên dưới (cụm đã tìm, bài nghe gần đây, ✨ Gợi ý, + cụm hay dùng); khung tự cuộn theo dòng đang chọn.
+- **Sửa lỗi remote ở Trang chủ**: bấm một chip **Tìm nhanh** ra kết quả rồi remote không lên lại được Mix của tôi / Tìm nhanh (phải bấm nút Trang chủ). Nay bấm chip không còn bị cướp focus về ô tìm kiếm, và ↑/↓ đi theo thứ tự cố định: Mix / Gợi ý → chip Tìm nhanh → chip lọc gợi ý tìm kiếm → lưới kết quả. Chip đổi thứ tự sau khi dùng thì con trỏ vẫn ở đúng chip đó.
