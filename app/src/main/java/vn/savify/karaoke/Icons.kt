@@ -197,6 +197,20 @@ class IconView(ctx: Context, var kind: String, var color: Int = Color.WHITE) : V
                 tri(c, 15f, 13.5f, 15f, 21.5f, 21.5f, 17.5f)
                 if (kind == "queue_off") c.drawLine(4f, 20.5f, 20f, 3.5f, line)
             }
+            "top" -> {
+                c.drawLine(5f, 4f, 19f, 4f, line)
+                c.drawLine(12f, 20f, 12f, 9f, line)
+                val a = Path()
+                a.moveTo(6.5f, 14f); a.lineTo(12f, 8.5f); a.lineTo(17.5f, 14f)
+                c.drawPath(a, line)
+            }
+            "queue_add" -> {
+                c.drawLine(3f, 6f, 21f, 6f, line)
+                c.drawLine(3f, 12f, 12f, 12f, line)
+                c.drawLine(3f, 18f, 12f, 18f, line)
+                c.drawLine(18f, 12.5f, 18f, 21.5f, line)
+                c.drawLine(13.5f, 17f, 22.5f, 17f, line)
+            }
             "power" -> {
                 val a = Path()
                 a.addArc(RectF(4.5f, 4.5f, 19.5f, 19.5f), -60f, 300f)

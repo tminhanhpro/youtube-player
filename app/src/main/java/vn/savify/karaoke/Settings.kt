@@ -72,6 +72,11 @@ class Settings(ctx: Context) {
         get() = sp.getBoolean("subsOff", true)
         set(v) { sp.edit().putBoolean("subsOff", v).apply() }
 
+    /** Cua so Cai dat: true = xep 2 cot (mac dinh), false = 1 cot */
+    var settingsTwoCols: Boolean
+        get() = sp.getBoolean("settingsTwoCols", true)
+        set(v) { sp.edit().putBoolean("settingsTwoCols", v).apply() }
+
     var token: String
         get() {
             val t = sp.getString("token", null)
