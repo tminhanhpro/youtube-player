@@ -835,7 +835,7 @@ class MainActivity : Activity(), IframeHost {
         chip.addView(wifiIcon, lin(p(26), p(26)))
         wifiText = lbl("", 20, TXT)
         chip.addView(wifiText, lin(-2, -2, l = 8))
-        row.addView(chip, lin(-2, p(56), t = 6, r = 20))
+        row.addView(chip, lin(-2, p(56), r = 20))
 
         clock = lbl("", 30, TXT, true)
         clock.gravity = Gravity.CENTER_VERTICAL
@@ -923,12 +923,12 @@ class MainActivity : Activity(), IframeHost {
         fyBtn.addView(lbl("✨  Gợi ý", 22, Color.WHITE, true, 1), lin(-2, -2))
         fyBtn.contentDescription = "Gợi ý cho bạn: nhảy tới phần video gợi ý"
         fyBtn.setOnClickListener { openForYou() }
-        row.addView(fyBtn, lin(-2, p(56), l = 8))
-        row.addView(favBtn, lin(p(56), p(56), l = 8))
+        row.addView(fyBtn, lin(-2, p(56), l = 12))
+        row.addView(favBtn, lin(p(56), p(56), l = 12))
         queueToggleBtn = circleBtn("queue", 0xFF3949AB.toInt()) { toggleQueuePanel(queueToggleBtn) }
         queueBtnActive = queueToggleBtn
         queueToggleBtn.contentDescription = "Ẩn / hiện cửa sổ hàng chờ phát"
-        row.addView(queueToggleBtn, lin(p(56), p(56), l = 8))
+        row.addView(queueToggleBtn, lin(p(56), p(56), l = 12))
         // Ban sao nut "Bai da phat" va nut "So giay tu phong lon" (nam giua nut an/hien hang cho va nut tat man hinh)
         val histTop = FrameLayout(this)
         focusable(histTop, box(0xFF6D4C41.toInt(), 28), box(0xFF6D4C41.toInt(), 28, 4, CYAN))
@@ -937,7 +937,7 @@ class MainActivity : Activity(), IframeHost {
         histTop.addView(histTv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         histTop.contentDescription = "Bài đã phát"
         histTop.setOnClickListener { showPlayedLog() }
-        row.addView(histTop, lin(p(56), p(56), l = 8))
+        row.addView(histTop, lin(p(56), p(56), l = 12))
         fsBtnTop = LinearLayout(this)
         fsBtnTop.orientation = LinearLayout.VERTICAL
         fsBtnTop.gravity = Gravity.CENTER
@@ -949,7 +949,7 @@ class MainActivity : Activity(), IframeHost {
         fsBtnTop.addView(fsNumTop, lin(-2, -2))
         fsBtnTop.addView(fsCapTop, lin(-2, -2))
         fsBtnTop.setOnClickListener { cycleFullscreenSec() }
-        row.addView(fsBtnTop, lin(p(56), p(56), l = 8))
+        row.addView(fsBtnTop, lin(p(56), p(56), l = 12))
         refreshFsBtn()
         val offBtn = circleBtn("power", 0xFF455A64.toInt()) { blackoutOn() }
         offBtn.contentDescription = "Tắt màn hình (nhạc vẫn phát)"
@@ -1132,6 +1132,21 @@ class MainActivity : Activity(), IframeHost {
         modeBtnView = modeBtn
         barRow.addView(modeBtn, lin(-2, p(68), l = 14))
         barFocus.add(modeBtn)
+
+        // Nut bat/tat che do karaoke (dung chung voi remote dien thoai)
+        karaokeBtn = LinearLayout(this)
+        karaokeBtn.orientation = LinearLayout.HORIZONTAL
+        karaokeBtn.gravity = Gravity.CENTER
+        karaokeBtn.setPadding(p(16), 0, p(16), 0)
+        karaokeBtn.isFocusable = true
+        karaokeDot = View(this)
+        karaokeLbl = lbl("Karaoke", 22, TXT, true, 1)
+        karaokeBtn.addView(karaokeDot, lin(p(14), p(14), r = 10))
+        karaokeBtn.addView(karaokeLbl, lin(-2, -2))
+        karaokeBtn.setOnClickListener { toggleKaraokeFromTv() }
+        renderKaraokeBtn(false)
+        barRow.addView(karaokeBtn, lin(-2, p(68), l = 14))
+        barFocus.add(karaokeBtn)
         return barRow
     }
 
@@ -1562,7 +1577,7 @@ class MainActivity : Activity(), IframeHost {
         qr.addView(qrDot, qdl)
         val gear = dockCircle("gear", 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() }
         val theme = dockCircle("contrast", 0xFF8E24AA.toInt(), "Đổi giao diện sáng / tối") { toggleTheme() }
-        return dockRow(listOf(dockKaraoke(), folder, dl, qr, gear, theme))
+        return dockRow(listOf(folder, dl, qr, gear, theme))
     }
 
     /** Doi so giay tu phong lon video: 3 -> 5 -> 10 -> 15 -> 30 -> 60 -> TAT (dung chung voi Cai dat). */
@@ -6451,6 +6466,7 @@ class MainActivity : Activity(), IframeHost {
             if (cur.videoId != ytRelFor) ytLoadRelated(SearchHit(cur.videoId, cur.title, cur.channel, cur.durationSec))
         }
     }
+
 
     // ------------------------------------------------------------------ Vong nut nhanh (di theo con tro)
 

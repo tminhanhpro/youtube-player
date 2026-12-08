@@ -82,6 +82,7 @@ class Settings(ctx: Context) {
         get() = sp.getString("uiMode", "music") ?: "music"
         set(v) { sp.edit().putString("uiMode", v).apply() }
 
+
     var token: String
         get() {
             val t = sp.getString("token", null)
