@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Region
 import android.view.View
 
 /** Icon ve bang code (khong phu thuoc font, khong bi o vuong tren TV). Khung 24x24. */
@@ -42,6 +43,33 @@ class IconView(ctx: Context, var kind: String, var color: Int = Color.WHITE) : V
         fill.color = color
         line.color = color
         when (kind) {
+            "swap" -> {
+                c.drawLine(4f, 8f, 19f, 8f, line); c.drawLine(15f, 4f, 19f, 8f, line); c.drawLine(15f, 12f, 19f, 8f, line)
+                c.drawLine(20f, 16f, 5f, 16f, line); c.drawLine(9f, 12f, 5f, 16f, line); c.drawLine(9f, 20f, 5f, 16f, line)
+            }
+            "karaoke" -> {
+                // 2 cum not nhac + micro nghieng 45 do (dau micro huong len phai), ve theo hinh mau
+                fun note(ox: Float, oy: Float) {
+                    c.drawCircle(ox + 4.5f, oy + 9f, 1.9f, fill)
+                    c.drawCircle(ox + 9.5f, oy + 9f, 1.9f, fill)
+                    c.drawRect(ox + 5.5f, oy + 3.2f, ox + 6.5f, oy + 9f, fill)
+                    c.drawRect(ox + 10.5f, oy + 3.2f, ox + 11.5f, oy + 9f, fill)
+                    c.drawRect(ox + 5.5f, oy + 3.2f, ox + 11.5f, oy + 4.4f, fill)
+                }
+                note(0f, 0f)
+                note(10f, 9.8f)
+                c.save()
+                c.rotate(45f, 12f, 12f)
+                val gaps = Path()
+                gaps.addRect(7f, 3.9f, 17f, 4.7f, Path.Direction.CW)
+                gaps.addRect(7f, 6.3f, 17f, 7.1f, Path.Direction.CW)
+                gaps.addCircle(12f, 14.2f, 1.1f, Path.Direction.CW)
+                c.clipPath(gaps, Region.Op.DIFFERENCE)
+                c.drawCircle(12f, 5.6f, 4.2f, fill)
+                c.drawRoundRect(RectF(9.4f, 10.4f, 14.6f, 18.4f), 1.2f, 1.2f, fill)
+                c.drawRect(10.8f, 18.4f, 13.2f, 19.8f, fill)
+                c.restore()
+            }
             "play" -> tri(c, 7f, 4f, 20f, 12f, 7f, 20f)
             "pause" -> { c.drawRect(6f, 4f, 10.5f, 20f, fill); c.drawRect(13.5f, 4f, 18f, 20f, fill) }
             "next" -> { tri(c, 5f, 5f, 15f, 12f, 5f, 19f); c.drawRect(16.5f, 5f, 19.5f, 19f, fill) }
@@ -196,6 +224,20 @@ class IconView(ctx: Context, var kind: String, var color: Int = Color.WHITE) : V
                 c.drawLine(3f, 18f, 10f, 18f, line)
                 tri(c, 15f, 13.5f, 15f, 21.5f, 21.5f, 17.5f)
                 if (kind == "queue_off") c.drawLine(4f, 20.5f, 20f, 3.5f, line)
+            }
+            "top" -> {
+                c.drawLine(5f, 4f, 19f, 4f, line)
+                c.drawLine(12f, 20f, 12f, 9f, line)
+                val a = Path()
+                a.moveTo(6.5f, 14f); a.lineTo(12f, 8.5f); a.lineTo(17.5f, 14f)
+                c.drawPath(a, line)
+            }
+            "queue_add" -> {
+                c.drawLine(3f, 6f, 21f, 6f, line)
+                c.drawLine(3f, 12f, 12f, 12f, line)
+                c.drawLine(3f, 18f, 12f, 18f, line)
+                c.drawLine(18f, 12.5f, 18f, 21.5f, line)
+                c.drawLine(13.5f, 17f, 22.5f, 17f, line)
             }
             "power" -> {
                 val a = Path()

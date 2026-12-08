@@ -65,6 +65,7 @@ import java.util.Locale
 private class CardTag(val hit: SearchHit, val index: Int)
 private class QueueTag(val item: QueueItem)
 private class PlTag(val fp: FavPlaylist)
+private class HabitChip(val label: String, val strong: Boolean, val act: () -> Unit)
 
 /**
  * Youtube Player - giao dien TV 3 cot: [QR + the loai] [tim kiem + luoi ket qua] [dang phat + hang doi].
@@ -84,6 +85,7 @@ class MainActivity : Activity(), IframeHost {
         const val REQ_PICK_PLAY = 79
         const val REQ_PICK_TREE = 80
         const val QUEUE_W = 456
+        const val DOCK = 68          // kich thuoc nut o 2 hang nut duoi khung DANG PHAT
         const val REQ_PICK_TAKEOUT = 81
         const val TEAL = 0xFF26C6DA.toInt()
         var resumeFav = false
@@ -137,7 +139,8 @@ class MainActivity : Activity(), IframeHost {
     /** Bam logo: thoat Yeu thich / danh sach phat / hop thoai; o trang ket qua thi ve Trang chu. */
     private fun goHome() {
         val c = core ?: return
-        listOf(dlDialog, localDlg, catDialog).forEach { try { if (it?.isShowing == true) it.dismiss() } catch (e: Exception) {} }
+        if (ytMode) { ytOpenTab("home"); return }
+        listOf(dlDialog, localDlg, catDialog, playedDlg).forEach { try { if (it?.isShowing == true) it.dismiss() } catch (e: Exception) {} }
         val sv = c.controller.search.value
         val back = plReturn
         if (favMode) {
@@ -176,7 +179,7 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var idle: TextView
     private lateinit var resTag: TextView
     private lateinit var nowBadge: TextView
-    private lateinit var fsBtn: View
+    private lateinit var videoFsBtn: View
     private lateinit var react: ReactionView
     private lateinit var msgView: MessageView
     private lateinit var nextBar: FrameLayout
@@ -228,6 +231,26 @@ class MainActivity : Activity(), IframeHost {
     private var queueHidden = false
     private lateinit var queuePanel: View
     private lateinit var queueToggleBtn: FrameLayout
+    private lateinit var queueToggleBtn2: FrameLayout      // ban sao o hang nut duoi khung DANG PHAT
+    private var queueBtnActive: View? = null               // nut an/hien hang cho vua bam (giu con tro remote tren nut do)
+    private lateinit var favBtn2: LinearLayout
+    private lateinit var fsBtn: LinearLayout
+    private lateinit var fsNum: TextView
+    private lateinit var fsCap: TextView
+    // Ban sao nut tu phong lon o hang nut tren cung (gan logo)
+    private lateinit var fsBtnTop: LinearLayout
+    private lateinit var fsNumTop: TextView
+    private lateinit var fsCapTop: TextView
+    private var playedDlg: AlertDialog? = null
+    // Thanh nut nhanh: an, bam 1 phim tren remote la hien ngay canh vi tri con tro dang chon
+    private lateinit var quickBar: FrameLayout
+    private lateinit var qbHub: FrameLayout
+    private lateinit var qbHubTv: TextView
+    private val quickBarBtns = ArrayList<View>()
+    private val radialPos = ArrayList<FloatArray>() // toa do tam moi nut so voi tam vong (px)
+    private var qbSize = 0
+    private var quickBarPrev: View? = null
+    private val quickBarHide = Runnable { hideQuickBar(true) }
     private var hotTryAt = 0L
     /** Sau khi bam nut an/hien hang cho: giu con tro remote tren nut do (khong cho nhay xuong luoi bai hat). */
     private var holdQueueFocusUntil = 0L
@@ -254,9 +277,14 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var searchField: LinearLayout
     private lateinit var editBox: LinearLayout
     private val barFocus = ArrayList<View>()   // cac nut tren thanh tim kiem (de nhay ve "Danh Muc" khi bam LEN tu ket qua)
-    private lateinit var karaokeBtn: LinearLayout
-    private lateinit var karaokeLbl: TextView
-    private lateinit var karaokeDot: View
+    private val karaokeBtns = ArrayList<Pair<FrameLayout, Int>>()   // nut Karaoke (hang nut, vong CH+/CH-): (nut, ban kinh bo goc)
+    private var karaokeOn = false
+    private lateinit var centerView: View
+    private lateinit var centerCol: LinearLayout
+    private lateinit var rightView: View
+    private lateinit var ytBodyView: View
+    private lateinit var modeBtnView: View
+    private lateinit var modeLbl: TextView
     private lateinit var status: TextView
     private lateinit var blackout: View
     private lateinit var qrDot: View
@@ -364,6 +392,8 @@ class MainActivity : Activity(), IframeHost {
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             pop(old, false)
             pop(new, true)
+            // Con tro roi khoi thanh nut nhanh (do app tu ve lai man hinh...) thi tu dong an thanh
+            if (quickBarOpen() && new != null && new !== qbHub && !quickBarBtns.contains(new)) hideQuickBar(false)
         }
 
         CrashLog.read(this)?.let { CrashLog.showScreen(this) }
@@ -460,6 +490,7 @@ class MainActivity : Activity(), IframeHost {
     private fun attachCore(c: Core) {
         core = c
         PlayHistory.init(applicationContext)
+        PlayLog.init(applicationContext)
         Blocked.init(c.settings.sp)
         attachSurface(c)
         c.controller.attachIframeHost(this)
@@ -480,9 +511,11 @@ class MainActivity : Activity(), IframeHost {
             if (::backupInfoTv.isInitialized) updateBackupInfo()
         }
         if (gridCols != c.settings.gridCols) applyGridCols(c.settings.gridCols)
+        refreshFsBtn()
         renderCats()
         if (resumeFav) { resumeFav = false; showFavorites() }
         coreJobs.add(scope.launch { delay(1500); warmForYou() })
+        if (ytMode) ytOpenTab(ytTab)
         coreJobs.add(scope.launch { c.controller.ui.collect { renderUi(it) } })
         coreJobs.add(scope.launch { c.controller.search.collect { renderSearch(it) } })
         coreJobs.add(scope.launch { c.controller.karaoke.collect { renderKaraokeBtn(it) } })
@@ -648,6 +681,7 @@ class MainActivity : Activity(), IframeHost {
     private fun buildUi() {
         val dm = resources.displayMetrics
         sc = (dm.widthPixels / 1920f).coerceIn(0.4f, 2.5f)
+        ytMode = Settings(this).uiMode == "yt"
         val leftW = dm.widthPixels - p(64 + 520 + 16)
         leftWpx = leftW
         centerWpx = leftW - p(QUEUE_W + 16)
@@ -662,14 +696,22 @@ class MainActivity : Activity(), IframeHost {
         dash.setPadding(p(32), p(16), p(32), p(24))
         root.addView(dash, FrameLayout.LayoutParams(-1, -1))
         buildQrCardOnce()
-        dash.addView(buildTopBar(), lin(-1, p(76)))
+        dash.addView(buildTopBar(), lin(-1, p(102)))
         val body = LinearLayout(this)
         body.orientation = LinearLayout.HORIZONTAL
         dash.addView(body, lin(-1, 0, 1f, t = 8))
-        body.addView(buildCenter(), lin(0, -1, 1f))
-        body.addView(buildRight(), lin(p(520), -1, l = 16))
+        centerView = buildCenter()
+        body.addView(centerView, lin(0, -1, 1f))
+        // The hang doi nam ngang hang tren cung voi the DANG PHAT (khong con nam duoi hang nut Mix / Goi y)
+        body.addView(queuePanel, lin(p(QUEUE_W), -1, l = 16))
+        rightView = buildRight()
+        body.addView(rightView, lin(p(520), -1, l = 16))
+        ytBodyView = buildYtBody()
+        body.addView(ytBodyView, lin(0, -1, 1f))
+        ytBodyView.visibility = View.GONE
 
         buildVideoBox()
+        buildQuickBar()
 
         react = ReactionView(this)
         root.addView(react, FrameLayout.LayoutParams(-1, -1))
@@ -713,10 +755,13 @@ class MainActivity : Activity(), IframeHost {
 
         videoBox.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() }
         slot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoBox() }
+        ytSlot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoBox() }
+        applyUiMode(ytMode, true)
         root.viewTreeObserver.addOnGlobalFocusChangeListener { _, n ->
-            if (n != null && holdingQueueBtn() && n !== queueToggleBtn && isInResultArea(n)) {
+            val qb: View = queueBtnActive ?: queueToggleBtn
+            if (n != null && holdingQueueBtn() && n !== qb && isInResultArea(n)) {
                 // vua bam an/hien hang cho: neu focus bi day xuong luoi bai hat thi tra lai nut
-                queueToggleBtn.post { queueToggleBtn.requestFocus() }
+                qb.post { qb.requestFocus() }
             } else onFocusMoved(n)
         }
     }
@@ -741,7 +786,7 @@ class MainActivity : Activity(), IframeHost {
     private fun buildTopBar(): View {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
+        row.gravity = Gravity.TOP
 
         // Thu nho anh nhieu buoc (chia doi dan) de vien min, khong bi rang cua nhu khi thu nho 1 lan
         val logo = ImageView(this)
@@ -759,47 +804,42 @@ class MainActivity : Activity(), IframeHost {
         focusable(logo, box(Color.TRANSPARENT, 16), box(FOCUS, 16, 3, CYAN))
         logo.contentDescription = "Trang tìm kiếm"
         logo.setOnClickListener { goHome() }
-        row.addView(logo, lin(lw + p(8), lh + p(8)))
+        // Logo + tieu de, canh giua theo hang mic / tim kiem / che do (cung hang voi nut wifi)
+        val lt = LinearLayout(this)
+        lt.orientation = LinearLayout.HORIZONTAL
+        lt.gravity = Gravity.CENTER_VERTICAL
+        lt.addView(logo, lin(lw + p(8), lh + p(8)))
         val titleCol = LinearLayout(this)
         titleCol.orientation = LinearLayout.VERTICAL
-        titleCol.addView(lbl("YOUTUBE PLAYER", 36, TXT, true), lin(-2, -2))
-        titleCol.addView(lbl("Điều khiển bằng điện thoại", 17, MUTED), lin(-2, -2))
-        row.addView(titleCol, lin(-2, -2, l = 14))
-        val tag = lbl("MUSIC TV", 18, Color.WHITE, true)
-        tag.background = box(RED, 8)
-        tag.setPadding(p(12), p(4), p(12), p(4))
-        row.addView(tag, lin(-2, -2, l = 14))
+        titleCol.addView(lbl("YOUTUBE PLAYER", 30, TXT, true), lin(-2, -2))
+        titleCol.addView(lbl("Điều khiển bằng điện thoại", 15, MUTED), lin(-2, -2))
+        lt.addView(titleCol, lin(-2, -2, l = 14))
+        row.addView(lt, lin(-2, p(68)))
 
-        // Dong trang thai (ket qua tim kiem, huong dan...) nam o khoang trong giua MUSIC TV va nut QR
-        status = lbl("", 20, MUTED, false, 2)
+        // Thanh tim kiem nam tren cung (tu chu YOUTUBE PLAYER toi o mang/wifi); dong ket qua nam ngay duoi thanh tim kiem.
+        // Cac nut QR / Cai dat / Giao dien sang-toi da chuyen xuong hang nut duoi cung cua khung DANG PHAT.
+        val searchCol = LinearLayout(this)
+        searchCol.orientation = LinearLayout.VERTICAL
+        searchCol.addView(buildSearchBar(), lin(-1, p(68)))
+        status = lbl("", 18, MUTED, false, 1)
         status.gravity = Gravity.CENTER_VERTICAL
-        row.addView(status, lin(0, -1, 1f, l = 28, r = 20))
-
-        // Nut QR co cham tron: xanh = dien thoai da ket noi (chi tiet "Cho dien thoai ket noi" nam trong hop thoai QR)
-        val qrBtn = squareBtn("qr") { showQr() }
-        qrDot = View(this)
-        qrDot.background = box(0xFF666677.toInt(), 8)
-        val qdl = FrameLayout.LayoutParams(p(16), p(16), Gravity.TOP or Gravity.END)
-        qdl.setMargins(0, p(6), p(6), 0)
-        qrBtn.addView(qrDot, qdl)
-        qrBtn.contentDescription = "Mã QR kết nối điện thoại"
-        row.addView(qrBtn, lin(p(56), p(56), r = 12))
-        row.addView(squareBtn("gear") { showSettings() }, lin(p(56), p(56), r = 12))
-        row.addView(squareBtn("contrast") { toggleTheme() }, lin(p(56), p(56), r = 18))
+        searchCol.addView(status, lin(-1, p(28), l = 22, t = 2))
+        row.addView(searchCol, lin(0, -2, 1f, l = 18, r = 18))
 
         val chip = LinearLayout(this)
         chip.orientation = LinearLayout.HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
         chip.background = box(PANEL, 28, 2, BORDER)
-        chip.setPadding(p(18), p(8), p(18), p(8))
+        chip.setPadding(p(14), p(8), p(14), p(8))
         wifiIcon = IconView(this, "wifi", TXT)
         chip.addView(wifiIcon, lin(p(26), p(26)))
         wifiText = lbl("", 20, TXT)
         chip.addView(wifiText, lin(-2, -2, l = 8))
-        row.addView(chip, lin(-2, p(56), r = 28))
+        row.addView(chip, lin(-2, p(56), t = 6, r = 20))
 
         clock = lbl("", 30, TXT, true)
-        row.addView(clock, lin(-2, -2))
+        clock.gravity = Gravity.CENTER_VERTICAL
+        row.addView(clock, lin(-2, p(68)))
         return row
     }
 
@@ -846,7 +886,7 @@ class MainActivity : Activity(), IframeHost {
 
 
 
-    /** Hang nut tron ngay duoi o tim kiem, luon hien o moi trang: Trang chu, Mix, Yeu thich, Nhac trong may, Tai ve, Tat man hinh. */
+    /** Hang nut ngay duoi thanh tim kiem, luon hien o moi trang: Trang chu, Mix, Goi y, Yeu thich, An/hien hang cho, Tat man hinh. (Nhac trong may, Tai ve, QR, Cai dat, Giao dien nam o hang nut duoi cung khung DANG PHAT.) */
     private fun buildQuickRow(): View {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
@@ -869,36 +909,51 @@ class MainActivity : Activity(), IframeHost {
         val mixBtn = LinearLayout(this)
         mixBtn.orientation = LinearLayout.HORIZONTAL
         mixBtn.gravity = Gravity.CENTER
-        mixBtn.setPadding(p(20), 0, p(20), 0)
+        mixBtn.setPadding(p(16), 0, p(16), 0)
         focusable(mixBtn, box(0xFF5E35B1.toInt(), 28), box(0xFF5E35B1.toInt(), 28, 4, CYAN))
-        mixBtn.addView(lbl("🔀  Mix của tôi", 22, Color.WHITE, true, 1), lin(-2, -2))
+        mixBtn.addView(lbl("🔀  Mix", 22, Color.WHITE, true, 1), lin(-2, -2))
         mixBtn.contentDescription = "Mix của tôi: phát ngẫu nhiên các bài hay nghe"
         mixBtn.setOnClickListener { playMyMix() }
-        row.addView(mixBtn, lin(-2, p(56), l = 12))
+        row.addView(mixBtn, lin(-2, p(56), l = 8))
         val fyBtn = LinearLayout(this)
         fyBtn.orientation = LinearLayout.HORIZONTAL
         fyBtn.gravity = Gravity.CENTER
-        fyBtn.setPadding(p(20), 0, p(20), 0)
+        fyBtn.setPadding(p(16), 0, p(16), 0)
         focusable(fyBtn, box(0xFFC62828.toInt(), 28), box(0xFFC62828.toInt(), 28, 4, CYAN))
-        fyBtn.addView(lbl("✨  Gợi ý cho bạn", 22, Color.WHITE, true, 1), lin(-2, -2))
+        fyBtn.addView(lbl("✨  Gợi ý", 22, Color.WHITE, true, 1), lin(-2, -2))
         fyBtn.contentDescription = "Gợi ý cho bạn: nhảy tới phần video gợi ý"
         fyBtn.setOnClickListener { openForYou() }
-        row.addView(fyBtn, lin(-2, p(56), l = 12))
-        row.addView(favBtn, lin(p(56), p(56), l = 12))
-        row.addView(circleBtn("folder", 0xFF2E7D32.toInt()) { showLocal() }, lin(p(56), p(56), l = 12))
-        val dlWrap = circleBtn("download", 0xFF00897B.toInt()) { showDownloads() }
-        dlBadge = lbl("0", 14, Color.WHITE, true)
-        dlBadge.gravity = Gravity.CENTER
-        dlBadge.background = box(RED, 11)
-        dlBadge.visibility = View.GONE
-        dlWrap.addView(dlBadge, FrameLayout.LayoutParams(p(22), p(22), Gravity.TOP or Gravity.END))
-        row.addView(dlWrap, lin(p(56), p(56), l = 12))
-        queueToggleBtn = circleBtn("queue", 0xFF3949AB.toInt()) { toggleQueuePanel() }
+        row.addView(fyBtn, lin(-2, p(56), l = 8))
+        row.addView(favBtn, lin(p(56), p(56), l = 8))
+        queueToggleBtn = circleBtn("queue", 0xFF3949AB.toInt()) { toggleQueuePanel(queueToggleBtn) }
+        queueBtnActive = queueToggleBtn
         queueToggleBtn.contentDescription = "Ẩn / hiện cửa sổ hàng chờ phát"
-        row.addView(queueToggleBtn, lin(p(56), p(56), l = 12))
+        row.addView(queueToggleBtn, lin(p(56), p(56), l = 8))
+        // Ban sao nut "Bai da phat" va nut "So giay tu phong lon" (nam giua nut an/hien hang cho va nut tat man hinh)
+        val histTop = FrameLayout(this)
+        focusable(histTop, box(0xFF6D4C41.toInt(), 28), box(0xFF6D4C41.toInt(), 28, 4, CYAN))
+        val histTv = lbl("🕘", 28, Color.WHITE, true)
+        histTv.gravity = Gravity.CENTER
+        histTop.addView(histTv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        histTop.contentDescription = "Bài đã phát"
+        histTop.setOnClickListener { showPlayedLog() }
+        row.addView(histTop, lin(p(56), p(56), l = 8))
+        fsBtnTop = LinearLayout(this)
+        fsBtnTop.orientation = LinearLayout.VERTICAL
+        fsBtnTop.gravity = Gravity.CENTER
+        focusable(fsBtnTop, box(0xFF00838F.toInt(), 28), box(0xFF00838F.toInt(), 28, 4, CYAN))
+        fsNumTop = lbl("5", 24, Color.WHITE, true, 1)
+        fsNumTop.gravity = Gravity.CENTER
+        fsCapTop = lbl("giây", 11, Color.WHITE, false, 1)
+        fsCapTop.gravity = Gravity.CENTER
+        fsBtnTop.addView(fsNumTop, lin(-2, -2))
+        fsBtnTop.addView(fsCapTop, lin(-2, -2))
+        fsBtnTop.setOnClickListener { cycleFullscreenSec() }
+        row.addView(fsBtnTop, lin(p(56), p(56), l = 8))
+        refreshFsBtn()
         val offBtn = circleBtn("power", 0xFF455A64.toInt()) { blackoutOn() }
         offBtn.contentDescription = "Tắt màn hình (nhạc vẫn phát)"
-        row.addView(offBtn, lin(p(56), p(56), l = 12))
+        row.addView(offBtn, lin(p(56), p(56), l = 8))
         return row
     }
 
@@ -913,19 +968,23 @@ class MainActivity : Activity(), IframeHost {
         return false
     }
 
-    private fun toggleQueuePanel() {
+    private fun toggleQueuePanel(src: View? = null) {
+        if (src != null) queueBtnActive = src
+        val keepBtn: View = queueBtnActive ?: queueToggleBtn
         holdQueueFocusUntil = SystemClock.elapsedRealtime() + 1500L // dat truoc khi ve lai luoi de cac ham ve khong cuop focus
         queueHidden = !queueHidden
         queuePanel.visibility = if (queueHidden) View.GONE else View.VISIBLE
         centerWpx = if (queueHidden) leftWpx else leftWpx - p(QUEUE_W + 16)
-        (queueToggleBtn.getChildAt(0) as? IconView)?.set(if (queueHidden) "queue_off" else "queue")
+        val qIcon = if (queueHidden) "queue_off" else "queue"
+        (queueToggleBtn.getChildAt(0) as? IconView)?.set(qIcon)
+        if (::queueToggleBtn2.isInitialized) (queueToggleBtn2.getChildAt(0) as? IconView)?.set(qIcon)
         toast(if (queueHidden) "Đã ẩn hàng chờ · mỗi hàng kết quả hiện ${effCols()} bài" else "Đã hiện hàng chờ")
         applyGridCols(gridCols)
         // giu con tro remote dung yen tren nut (khong nhay xuong cac bai hat ben duoi)
         holdQueueFocusUntil = SystemClock.elapsedRealtime() + 1500L
-        queueToggleBtn.requestFocus()
+        keepBtn.requestFocus()
         for (d in longArrayOf(0L, 80L, 250L, 600L, 1100L)) {
-            queueToggleBtn.postDelayed({ if (holdingQueueBtn() && !queueToggleBtn.hasFocus()) queueToggleBtn.requestFocus() }, d)
+            keepBtn.postDelayed({ if (holdingQueueBtn() && !keepBtn.hasFocus()) keepBtn.requestFocus() }, d)
         }
     }
 
@@ -942,12 +1001,8 @@ class MainActivity : Activity(), IframeHost {
 
     private fun isBlackout(): Boolean = ::blackout.isInitialized && blackout.visibility == View.VISIBLE
 
-    private fun buildCenter(): View {
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        catBox = LinearLayout(this)
-        catBox.orientation = LinearLayout.VERTICAL
-
+    /** Thanh tim kiem (nam o thanh tren cung): micro | o nhap + XOA + TIM + Danh Muc | Karaoke. */
+    private fun buildSearchBar(): LinearLayout {
         val barRow = LinearLayout(this)
         barRow.orientation = LinearLayout.HORIZONTAL
         barRow.gravity = Gravity.CENTER_VERTICAL
@@ -973,7 +1028,7 @@ class MainActivity : Activity(), IframeHost {
         searchEt.background = null
         searchEt.setTextColor(TXT)
         searchEt.setHintTextColor(MUTED)
-        searchEt.hint = "Nhập tên bài hát, ca sĩ hoặc dán link YouTube"
+        searchEt.hint = "Tìm bài hát, ca sĩ hoặc dán link"
         searchEt.sz(26)
         searchEt.setSingleLine(true)
         searchEt.inputType = InputType.TYPE_CLASS_TEXT
@@ -1024,9 +1079,9 @@ class MainActivity : Activity(), IframeHost {
         barFocus.add(editBox)
 
         // Nut XOA (ben trai nut TIM): xoa het chu trong o tim kiem
-        val clearBtn = lbl("XOÁ", 24, TXT, true)
+        val clearBtn = lbl("XOÁ", 22, TXT, true)
         clearBtn.gravity = Gravity.CENTER
-        clearBtn.setPadding(p(24), 0, p(24), 0)
+        clearBtn.setPadding(p(18), 0, p(18), 0)
         focusable(clearBtn, box(0x55FF1744, 26, 2, RED), box(RED, 26, 3, CYAN))
         clearBtn.setOnClickListener {
             searchEt.setText("")
@@ -1036,9 +1091,9 @@ class MainActivity : Activity(), IframeHost {
         barFocus.add(clearBtn)
 
         // Nut TIM
-        val goBtn = lbl("TÌM", 24, TXT, true)
+        val goBtn = lbl("TÌM", 22, TXT, true)
         goBtn.gravity = Gravity.CENTER
-        goBtn.setPadding(p(28), 0, p(28), 0)
+        goBtn.setPadding(p(20), 0, p(20), 0)
         focusable(goBtn, box(BTN, 26, 2, BTN_BORDER), box(FOCUS2, 26, 3, CYAN))
         goBtn.setOnClickListener {
             doTvSearch(searchEt.text.toString())
@@ -1051,10 +1106,10 @@ class MainActivity : Activity(), IframeHost {
         val catBtn = LinearLayout(this)
         catBtn.orientation = LinearLayout.HORIZONTAL
         catBtn.gravity = Gravity.CENTER
-        catBtn.setPadding(p(20), 0, p(16), 0)
+        catBtn.setPadding(p(16), 0, p(12), 0)
         focusable(catBtn, box(RED, 26), box(RED, 26, 3, CYAN))
         catBtn.addView(IconView(this, "folder", TXT), lin(p(24), p(24)))
-        catBtn.addView(lbl("Danh Mục", 24, TXT, true), lin(-2, -2, l = 8))
+        catBtn.addView(lbl("Danh Mục", 22, TXT, true), lin(-2, -2, l = 8))
         catBtn.addView(IconView(this, "chevron", TXT), lin(p(22), p(22), l = 4))
         catBtnView = catBtn
         catBtn.setOnClickListener { showCatMenu() }
@@ -1062,21 +1117,30 @@ class MainActivity : Activity(), IframeHost {
         barFocus.add(catBtn)
         barRow.addView(searchField, lin(0, p(68), 1f, l = 14))
 
-        // Nut bat/tat che do karaoke (dung chung voi remote dien thoai)
-        karaokeBtn = LinearLayout(this)
-        karaokeBtn.orientation = LinearLayout.HORIZONTAL
-        karaokeBtn.gravity = Gravity.CENTER
-        karaokeBtn.setPadding(p(22), 0, p(22), 0)
-        karaokeBtn.isFocusable = true
-        karaokeDot = View(this)
-        karaokeLbl = lbl("Karaoke", 24, TXT, true, 1)
-        karaokeBtn.addView(karaokeDot, lin(p(14), p(14), r = 10))
-        karaokeBtn.addView(karaokeLbl, lin(-2, -2))
-        karaokeBtn.setOnClickListener { toggleKaraokeFromTv() }
-        renderKaraokeBtn(false)
-        barRow.addView(karaokeBtn, lin(-2, p(68), l = 14))
-        barFocus.add(karaokeBtn)
-        col.addView(barRow, lin(-1, p(68)))
+        // Nut CHE DO (MUSIC, KARAOKE | YOUTUBE): bam xo xuong ngay duoi nut giong nut Danh Muc
+        val modeBtn = LinearLayout(this)
+        modeBtn.orientation = LinearLayout.HORIZONTAL
+        modeBtn.gravity = Gravity.CENTER
+        modeBtn.setPadding(p(18), 0, p(14), 0)
+        focusable(modeBtn, box(0xFF5E35B1.toInt(), 34), box(0xFF5E35B1.toInt(), 34, 3, CYAN))
+        modeBtn.addView(IconView(this, "swap", Color.WHITE), lin(p(26), p(26)))
+        modeLbl = lbl("Chế độ", 22, Color.WHITE, true, 1)
+        modeBtn.addView(modeLbl, lin(-2, -2, l = 8))
+        modeBtn.addView(IconView(this, "chevron", Color.WHITE), lin(p(22), p(22), l = 4))
+        modeBtn.contentDescription = "Chế độ: Music Karaoke hoặc YouTube"
+        modeBtn.setOnClickListener { showModeMenu() }
+        modeBtnView = modeBtn
+        barRow.addView(modeBtn, lin(-2, p(68), l = 14))
+        barFocus.add(modeBtn)
+        return barRow
+    }
+
+    private fun buildCenter(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        catBox = LinearLayout(this)
+        catBox.orientation = LinearLayout.VERTICAL
+
         // Bang goi y nam trong khung CUON (cao toi da ~60% man hinh): remote bam ↓ xuong cac dong goi y o duoi van chon duoc,
         // khung tu cuon theo dong dang chon (truoc day dong nao tran khoi man hinh la khong toi duoc)
         val maxSuggestH = (resources.displayMetrics.heightPixels * 0.6f).toInt()
@@ -1161,7 +1225,7 @@ class MainActivity : Activity(), IframeHost {
         gcol.addView(ff, lin(-1, -2, t = 6, b = 6))
         mid.addView(gcol, lin(0, -1, 1f))
         queuePanel = buildQueue()
-        mid.addView(queuePanel, lin(p(QUEUE_W), -1, l = 16))
+        centerCol = col
         return col
     }
 
@@ -1281,7 +1345,10 @@ class MainActivity : Activity(), IframeHost {
         now.addView(head, lin(-1, -2))
 
         slot = View(this)
-        now.addView(slot, lin(-1, p(270), t = 12))
+        // khung video thu nho theo chieu cao man hinh de 2 hang nut moi o duoi luon nam tron trong the
+        val dmR = resources.displayMetrics
+        val slotH = (dmR.heightPixels - p(798)).coerceIn(p(150), p(236))
+        now.addView(slot, lin(-1, slotH, t = 10))
 
         titleTv = lbl("Chưa có bài hát", 30, TXT, true, 1)
         now.addView(titleTv, lin(-1, -2, t = 14))
@@ -1330,7 +1397,7 @@ class MainActivity : Activity(), IframeHost {
         val b3 = tbtn("next", false) { core?.controller?.skip() }
         val b4 = tbtn("ff", false) { core?.controller?.seekTo(null, 10_000L) }
         val bs = listOf(b1.first, b2.first, b3.first, b4.first)
-        bs.forEachIndexed { i, v -> ctr.addView(v, lin(0, p(76), 1f, r = if (i < bs.size - 1) 8 else 0)) }
+        bs.forEachIndexed { i, v -> ctr.addView(v, lin(0, p(70), 1f, r = if (i < bs.size - 1) 8 else 0)) }
         now.addView(ctr, lin(-1, -2, t = 16))
 
         val ctr2 = LinearLayout(this)
@@ -1349,7 +1416,7 @@ class MainActivity : Activity(), IframeHost {
         repeatBtn = b6.first
         repeatIcon = b6.second
         val bs2 = listOf(bf.first, b5.first, b6.first)
-        bs2.forEach { ctr2.addView(it, lin(0, p(76), 1f, r = 8)) }
+        bs2.forEach { ctr2.addView(it, lin(0, p(70), 1f, r = 8)) }
         val bSim = lbl("🎯 Giống", 20, TXT, true, 1)
         bSim.gravity = Gravity.CENTER
         focusable(bSim, box(BTN, 20, 2, BTN_BORDER), box(FOCUS2, 20, 4, CYAN))
@@ -1359,7 +1426,7 @@ class MainActivity : Activity(), IframeHost {
             if (it0 == null) toast("Chưa có bài đang phát")
             else openRelated(SearchHit(it0.videoId, it0.title, it0.channel, it0.durationSec))
         }
-        ctr2.addView(bSim, lin(0, p(76), 1f))
+        ctr2.addView(bSim, lin(0, p(70), 1f))
         now.addView(ctr2, lin(-1, -2, t = 12))
         renderRepeat(0)
         renderNowFav()
@@ -1389,12 +1456,237 @@ class MainActivity : Activity(), IframeHost {
         vr.addView(volBtn(true), lin(p(60), p(60)))
         now.addView(vr, lin(-1, -2, t = 16))
 
+        // Hang nut 1 (ban sao hang nut duoi thanh tim kiem, to hon): Trang chu | Yeu thich | An/hien hang cho | So giay tu phong lon | Tat man hinh | Bai da phat
+        now.addView(buildDockRowA(), lin(-1, p(DOCK), t = 14))
+        // Hang nut 2 (dung duoi cung): Nhac trong may | Tai ve | QR ket noi | Cai dat | Giao dien sang-toi
+        now.addView(buildDockRowB(), lin(-1, p(DOCK), t = 10))
+
         qualText = lbl("", 18, MUTED, false, 1)
         qualText.gravity = Gravity.CENTER
         now.addView(qualText, lin(-1, -2, t = 14))
         return now
     }
 
+
+    // ------------------------------------------------------------------ 2 hang nut duoi cung khung DANG PHAT
+
+    /** Dan deu cac nut vuong DOCK x DOCK tren 1 hang (khoang cach dong deu, hai dau sat mep). */
+    private fun dockRow(views: List<View>): LinearLayout {
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        views.forEachIndexed { i, v ->
+            if (i > 0) r.addView(spacer(), lin(0, 1, 1f))
+            r.addView(v, lin(p(DOCK), p(DOCK)))
+        }
+        return r
+    }
+
+    private fun dockCircle(icon: String, bg: Int, desc: String, onClick: () -> Unit): FrameLayout {
+        val f = FrameLayout(this)
+        focusable(f, box(bg, DOCK / 2), box(bg, DOCK / 2, 4, CYAN))
+        f.addView(IconView(this, icon, Color.WHITE), FrameLayout.LayoutParams(p(36), p(36), Gravity.CENTER))
+        f.contentDescription = desc
+        f.setOnClickListener { onClick() }
+        return f
+    }
+
+    private fun dockEmoji(emoji: String, bg: Int, desc: String, onClick: () -> Unit): FrameLayout {
+        val f = FrameLayout(this)
+        focusable(f, box(bg, DOCK / 2), box(bg, DOCK / 2, 4, CYAN))
+        val tv = lbl(emoji, 34, Color.WHITE, true)
+        tv.gravity = Gravity.CENTER
+        f.addView(tv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        f.contentDescription = desc
+        f.setOnClickListener { onClick() }
+        return f
+    }
+
+    private fun dockSquare(icon: String, desc: String, onClick: () -> Unit): FrameLayout {
+        val f = FrameLayout(this)
+        focusable(f, box(PANEL2, 22, 2, BORDER), box(FOCUS, 22, 3, CYAN))
+        f.addView(IconView(this, icon, TXT), FrameLayout.LayoutParams(p(36), p(36), Gravity.CENTER))
+        f.contentDescription = desc
+        f.setOnClickListener { onClick() }
+        return f
+    }
+
+    /** Hang tren: cung chuc nang voi hang nut duoi thanh tim kiem + nut chinh so giay tu phong lon + nut Bai da phat. */
+    private fun buildDockRowA(): View {
+        val home = dockEmoji("🏠", 0xFF5E35B1.toInt(), "Trang chủ") { showHome() }
+
+        favBtn2 = LinearLayout(this)
+        favBtn2.orientation = LinearLayout.HORIZONTAL
+        favBtn2.gravity = Gravity.CENTER
+        favBtn2.addView(IconView(this, "heart", Color.WHITE), lin(p(36), p(36)))
+        favBtn2.contentDescription = "Yêu thích"
+        favBtn2.setOnClickListener { showFavorites() }
+        updateFavBtn()
+
+        queueToggleBtn2 = dockCircle("queue", 0xFF3949AB.toInt(), "Ẩn / hiện cửa sổ hàng chờ phát") { toggleQueuePanel(queueToggleBtn2) }
+
+        // Nut so giay tu phong lon: hien so giay thuc te ngay trong nut, bam la doi 3 -> 5 -> 10 -> 15 -> 30 -> 60 -> TAT
+        fsBtn = LinearLayout(this)
+        fsBtn.orientation = LinearLayout.VERTICAL
+        fsBtn.gravity = Gravity.CENTER
+        focusable(fsBtn, box(0xFF00838F.toInt(), DOCK / 2), box(0xFF00838F.toInt(), DOCK / 2, 4, CYAN))
+        fsNum = lbl("5", 30, Color.WHITE, true, 1)
+        fsNum.gravity = Gravity.CENTER
+        fsCap = lbl("giây", 14, Color.WHITE, false, 1)
+        fsCap.gravity = Gravity.CENTER
+        fsBtn.addView(fsNum, lin(-2, -2))
+        fsBtn.addView(fsCap, lin(-2, -2))
+        fsBtn.setOnClickListener { cycleFullscreenSec() }
+        refreshFsBtn()
+
+        val power = dockCircle("power", 0xFF455A64.toInt(), "Tắt màn hình (nhạc vẫn phát)") { blackoutOn() }
+        val hist = dockEmoji("🕘", 0xFF6D4C41.toInt(), "Bài đã phát") { showPlayedLog() }
+        return dockRow(listOf(home, favBtn2, queueToggleBtn2, fsBtn, power, hist))
+    }
+
+    /** Hang duoi cung: Nhac trong may | Tai ve | QR ket noi | Cai dat | Giao dien sang-toi. */
+    private fun buildDockRowB(): View {
+        val folder = dockCircle("folder", 0xFF2E7D32.toInt(), "Nhạc và video trong máy") { showLocal() }
+        val dl = dockCircle("download", 0xFF00897B.toInt(), "Tải sẵn") { showDownloads() }
+        dlBadge = lbl("0", 14, Color.WHITE, true)
+        dlBadge.gravity = Gravity.CENTER
+        dlBadge.background = box(RED, 11)
+        dlBadge.visibility = View.GONE
+        dl.addView(dlBadge, FrameLayout.LayoutParams(p(24), p(24), Gravity.TOP or Gravity.END))
+        // Nut QR co cham tron: xanh = dien thoai da ket noi (chi tiet "Cho dien thoai ket noi" nam trong hop thoai QR)
+        val qr = dockCircle("qr", 0xFF1565C0.toInt(), "Mã QR kết nối điện thoại") { showQr() }
+        qrDot = View(this)
+        qrDot.background = box(0xFF666677.toInt(), 8)
+        val qdl = FrameLayout.LayoutParams(p(18), p(18), Gravity.TOP or Gravity.END)
+        qdl.setMargins(0, p(7), p(7), 0)
+        qr.addView(qrDot, qdl)
+        val gear = dockCircle("gear", 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() }
+        val theme = dockCircle("contrast", 0xFF8E24AA.toInt(), "Đổi giao diện sáng / tối") { toggleTheme() }
+        return dockRow(listOf(dockKaraoke(), folder, dl, qr, gear, theme))
+    }
+
+    /** Doi so giay tu phong lon video: 3 -> 5 -> 10 -> 15 -> 30 -> 60 -> TAT (dung chung voi Cai dat). */
+    private fun cycleFullscreenSec(announce: Boolean = true) {
+        val s = core?.settings ?: return
+        val opts = intArrayOf(3, 5, 10, 15, 30, 60, 0)
+        val cur = opts.indexOf(s.fullscreenSec)
+        s.fullscreenSec = opts[(cur + 1) % opts.size]
+        lastControlAt = SystemClock.elapsedRealtime()
+        refreshFsBtn()
+        if (announce) toast(if (s.fullscreenSec == 0) "Tự phóng lớn video: TẮT" else "Tự phóng lớn video sau ${s.fullscreenSec} giây không bấm phím")
+    }
+
+    /** Ve lai so giay thuc te trong nut (TAT thi hien chu TAT). */
+    private fun refreshFsBtn() {
+        val sec = core?.settings?.fullscreenSec ?: return
+        if (::fsBtn.isInitialized) {
+            if (sec == 0) {
+                fsNum.text = "TẮT"
+                fsNum.sz(22)
+                fsCap.text = "phóng lớn"
+                fsBtn.contentDescription = "Tự phóng lớn video: tắt. Bấm để đổi"
+            } else {
+                fsNum.text = sec.toString()
+                fsNum.sz(30)
+                fsCap.text = "giây"
+                fsBtn.contentDescription = "Tự phóng lớn video sau $sec giây. Bấm để đổi"
+            }
+        }
+        if (::fsBtnTop.isInitialized) {
+            if (sec == 0) {
+                fsNumTop.text = "TẮT"
+                fsNumTop.sz(18)
+                fsCapTop.text = "lớn"
+                fsBtnTop.contentDescription = "Tự phóng lớn video: tắt. Bấm để đổi"
+            } else {
+                fsNumTop.text = sec.toString()
+                fsNumTop.sz(24)
+                fsCapTop.text = "giây"
+                fsBtnTop.contentDescription = "Tự phóng lớn video sau $sec giây. Bấm để đổi"
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Nhat ky bai da phat
+
+    private fun agoText(ts: Long): String {
+        if (ts <= 0L) return ""
+        val m = (System.currentTimeMillis() - ts) / 60000L
+        return when {
+            m < 1 -> "vừa xong"
+            m < 60 -> "$m phút trước"
+            m < 1440 -> "${m / 60} giờ trước"
+            m < 43200 -> "${m / 1440} ngày trước"
+            else -> SimpleDateFormat("dd/MM/yyyy", Locale.US).format(Date(ts))
+        }
+    }
+
+    /** Nut 🕘: danh sach TAT CA bai da phat (moi nhat tren cung), loc theo ten, phat ngay hoac them vao hang doi. */
+    private fun showPlayedLog() {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("🕘  Bài đã phát", 32, TXT, true), lin(-1, -2))
+        body.addView(lbl("Bài nào phát quá 5 giây đều được lưu ở đây · bài vừa nghe nằm trên cùng", 17, MUTED, false, 2), lin(-1, -2, t = 6))
+        var flt = ""
+        var dlg: AlertDialog? = null
+        val st = lbl("", 17, MUTED, false, 1)
+        val lb = LinearLayout(this)
+        lb.orientation = LinearLayout.VERTICAL
+        fun fill() {
+            val all = PlayLog.all()
+            val f = TextNorm.norm(flt)
+            val list = if (f.isEmpty()) all else all.filter { TextNorm.norm(it.title).contains(f) || TextNorm.norm(it.channel).contains(f) }
+            st.text = when {
+                all.isEmpty() -> "Chưa có bài nào được phát."
+                list.isEmpty() -> "Không có bài nào khớp."
+                list.size > 150 -> "Hiển thị 150/${list.size} bài, gõ để lọc"
+                else -> "${list.size} bài"
+            }
+            lb.removeAllViews()
+            for (e in list.take(150)) {
+                val item = e
+                val r = LinearLayout(this)
+                r.orientation = LinearLayout.HORIZONTAL
+                r.gravity = Gravity.CENTER_VERTICAL
+                r.setPadding(p(8), p(6), p(8), p(6))
+                r.addView(IconView(this, "note", PINK), lin(p(26), p(26)))
+                val info = LinearLayout(this)
+                info.orientation = LinearLayout.VERTICAL
+                info.addView(lbl(item.title, 22, TXT, true, 1), lin(-1, -2))
+                val times = if (item.plays > 1) " · ${item.plays} lần" else ""
+                info.addView(lbl("${item.channel} · ${agoText(item.last)}$times", 16, MUTED, false, 1), lin(-1, -2, t = 2))
+                r.addView(info, lin(0, -2, 1f, l = 12))
+                r.addView(iconBtn("play", true, Color.WHITE, "Phát ngay") {
+                    playNowItem(item.videoId, item.title, item.channel, item.durationSec)
+                    dlg?.dismiss()
+                }, lin(p(56), p(46), l = 8))
+                r.addView(iconBtn("queue_add", false, TXT, "Thêm vào hàng đợi") { addHit(item.toHit(), false) }, lin(p(56), p(46), l = 8))
+                r.addView(heartIconBtn(item.toHit()), lin(p(56), p(46), l = 8))
+                lb.addView(r, lin(-1, -2))
+            }
+        }
+        body.addView(filterEdit("Lọc theo tên bài hoặc ca sĩ") { flt = it; fill() }, lin(-1, p(58), t = 10))
+        body.addView(st, lin(-1, -2, l = 6, t = 6))
+        val sv = ScrollView(this)
+        sv.isVerticalScrollBarEnabled = false
+        sv.addView(lb, FrameLayout.LayoutParams(-1, -2))
+        body.addView(sv, lin(-1, p(400), t = 4))
+        val fr = LinearLayout(this)
+        fr.orientation = LinearLayout.HORIZONTAL
+        fr.gravity = Gravity.END
+        fr.addView(sheetBtn("XOÁ NHẬT KÝ", false) {
+            confirmDanger("XOÁ NHẬT KÝ BÀI ĐÃ PHÁT?", "Danh sách bài đã phát", "Không ảnh hưởng Yêu thích, Nghe gần đây và danh sách phát đã lưu.", "XOÁ") {
+                PlayLog.clear()
+                fill()
+                toast("Đã xoá nhật ký bài đã phát")
+            }
+        }, lin(p(260), p(60), r = 12))
+        fr.addView(sheetBtn("ĐÓNG", false) { dlg?.dismiss() }, lin(p(150), p(60)))
+        body.addView(fr, lin(-1, -2, t = 14))
+        dlg = showSheet(body, 1060)
+        playedDlg = dlg
+        fill()
+    }
 
     private fun buildVideoBox() {
         videoBox = FrameLayout(this)
@@ -1436,7 +1728,7 @@ class MainActivity : Activity(), IframeHost {
             lastControlAt = SystemClock.elapsedRealtime()
             enterFullscreen()
         }
-        fsBtn = fs
+        videoFsBtn = fs
         val flp = FrameLayout.LayoutParams(p(60), p(60), Gravity.BOTTOM or Gravity.END)
         flp.setMargins(0, 0, p(12), p(12))
         videoBox.addView(fs, flp)
@@ -1453,13 +1745,14 @@ class MainActivity : Activity(), IframeHost {
         var l = 0
         var t = 0
         if (!fullscreen) {
-            if (slot.width == 0 || slot.height == 0) return
+            val sl = activeSlot()
+            if (sl.width == 0 || sl.height == 0) return
             val a = IntArray(2)
             val b = IntArray(2)
-            slot.getLocationInWindow(a)
+            sl.getLocationInWindow(a)
             root.getLocationInWindow(b)
-            w = slot.width
-            h = slot.height
+            w = sl.width
+            h = sl.height
             l = a[0] - b[0]
             t = a[1] - b[1]
         }
@@ -1481,7 +1774,7 @@ class MainActivity : Activity(), IframeHost {
         savedFocus = currentFocus
         pop(currentFocus, false)
         dash.visibility = View.INVISIBLE
-        fsBtn.visibility = View.GONE
+        videoFsBtn.visibility = View.GONE
         resTag.visibility = View.GONE
         nowBadge.visibility = View.GONE
         applyVideoBox()
@@ -1493,7 +1786,7 @@ class MainActivity : Activity(), IframeHost {
         fullscreen = false
         lastControlAt = SystemClock.elapsedRealtime()
         dash.visibility = View.VISIBLE
-        fsBtn.visibility = View.VISIBLE
+        videoFsBtn.visibility = View.VISIBLE
         resTag.visibility = View.VISIBLE
         nowBadge.visibility = View.VISIBLE
         applyVideoBox()
@@ -1501,7 +1794,7 @@ class MainActivity : Activity(), IframeHost {
         dash.requestLayout()
         dash.invalidate()
         val target = savedFocus?.takeIf { it.isAttachedToWindow }
-            ?: cardViews.firstOrNull() ?: fsBtn
+            ?: cardViews.firstOrNull() ?: videoFsBtn
         target.post { target.requestFocus() }
     }
 
@@ -1549,6 +1842,8 @@ class MainActivity : Activity(), IframeHost {
         idle.visibility = if (msg != null) View.VISIBLE else View.GONE
         nowBadge.text = if (u.state == PState.PAUSED) "ĐANG TẠM DỪNG" else "ĐANG PHÁT"
         playIcon.set(if (u.state == PState.PAUSED) "play" else "pause")
+        if (::ytPlayIcon.isInitialized) ytPlayIcon.set(if (u.state == PState.PAUSED) "play" else "pause")
+        ytSyncWatch()
 
         titleTv.text = u.nowTitle ?: "Chưa có bài hát"
         subTv.text = core?.controller?.currentItem()?.channel ?: ""
@@ -1627,17 +1922,25 @@ class MainActivity : Activity(), IframeHost {
                 }
             }
             ((bFav as FrameLayout).getChildAt(0) as? IconView)?.set("heart", if (fav) PINK else MUTED)
+            // Tu hang so 3 tro xuong co them nut "len hang dau" (dua bai len vi tri 1 cua hang doi)
+            val bTop = if (i >= 2) qBtn("top", false, qi, true) {
+                pendingQFocus = Pair(0, 0)
+                moveQueueItem(qi, 0)
+            } else null
             val bUp = qBtn("up", false, qi, i > 0) {
-                pendingQFocus = Pair(i - 1, 2)
-                moveQueueItem(qi, i - 1)
+                val ni = i - 1
+                pendingQFocus = Pair(ni, if (ni >= 2) 3 else 2)
+                moveQueueItem(qi, ni)
             }
             val bDown = qBtn("down", false, qi, i < items.size - 1) {
-                pendingQFocus = Pair(i + 1, 3)
-                moveQueueItem(qi, i + 1)
+                val ni = i + 1
+                pendingQFocus = Pair(ni, if (ni >= 2) 4 else 3)
+                moveQueueItem(qi, ni)
             }
             val bDel = qBtn("trash", false, qi, true) { removeQueueItem(qi) }
-            val all = listOf(bPlay, bFav, bUp, bDown, bDel)
-            all.forEachIndexed { k, v -> btnRow.addView(v, lin(p(46), p(42), r = if (k < all.size - 1) 6 else 0)) }
+            val all = listOfNotNull(bPlay, bFav, bTop, bUp, bDown, bDel)
+            val bw = if (all.size > 5) 38 else 46
+            all.forEachIndexed { k, v -> btnRow.addView(v, lin(p(bw), p(42), r = if (k < all.size - 1) (if (all.size > 5) 4 else 6) else 0)) }
             info.addView(btnRow, lin(-2, -2, t = 8))
             row.addView(info, lin(0, -2, 1f, l = 12))
             row.setOnClickListener { playQueueItem(qi) }
@@ -2014,11 +2317,9 @@ class MainActivity : Activity(), IframeHost {
     private fun isFav(id: String) = favs.any { it.videoId == id }
 
     private fun updateFavBtn() {
-        focusable(
-            favBtn,
-            box(if (favMode) PINK else 0xFFC2185B.toInt(), 28),
-            box(PINK, 28, 4, CYAN)
-        )
+        val fill = if (favMode) PINK else 0xFFC2185B.toInt()
+        focusable(favBtn, box(fill, 28), box(PINK, 28, 4, CYAN))
+        if (::favBtn2.isInitialized) focusable(favBtn2, box(fill, 34), box(PINK, 34, 4, CYAN))
     }
 
     private fun toggleNowFav() {
@@ -2045,6 +2346,14 @@ class MainActivity : Activity(), IframeHost {
         val cur = core?.controller?.currentItem()
         val on = cur != null && isFav(cur.videoId)
         nowFavIcon.set("heart", if (on) PINK else MUTED)
+        if (::ytFavIcon.isInitialized) {
+            ytFavIcon.set("heart", if (on) PINK else MUTED)
+            focusable(
+                ytFavBtn,
+                if (on) box(0x33FF4D8D, 24, 2, PINK) else box(PANEL2, 24, 2, BORDER),
+                box(BTN2, 24, 4, CYAN)
+            )
+        }
         focusable(
             nowFavBtn,
             if (on) box(0x33FF4D8D, 24, 2, PINK) else box(PANEL2, 24, 2, BORDER),
@@ -2490,10 +2799,11 @@ class MainActivity : Activity(), IframeHost {
             val ids = (listOfNotNull(cur) + q).map { it.videoId }.distinct()
             val sig = ids.joinToString("|")
             val saved = favPls.any { it.plId.isEmpty() && it.items.joinToString("|") { x -> x.videoId } == sig }
-            if (q.isNotEmpty() && !saved) {
+            if (q.isNotEmpty()) {
+                val note = if (saved) "Hàng đợi hiện tại (${ids.size} bài) sẽ bị thay bằng danh sách này.\n(Hàng đợi này đã được lưu trong Yêu thích nên có thể mở lại sau.)"
+                else "Hàng đợi hiện tại (${ids.size} bài) CHƯA ĐƯỢC LƯU và sẽ bị mất.\nBấm GIỮ LẠI rồi nhấn “Lưu” nếu muốn giữ."
                 confirmDanger(
-                    "THAY HÀNG ĐỢI HIỆN TẠI?", fp.name,
-                    "Hàng đợi hiện tại (${ids.size} bài) CHƯA ĐƯỢC LƯU và sẽ bị mất.\nBấm GIỮ LẠI rồi nhấn “Lưu” nếu muốn giữ.",
+                    "THAY HÀNG ĐỢI HIỆN TẠI?", fp.name, note,
                     yesText = "PHÁT & THAY"
                 ) { runFavPlaylist(fp, false) }
                 return
@@ -2536,11 +2846,234 @@ class MainActivity : Activity(), IframeHost {
         }
         item("▶  Phát ngay (thay hàng đợi)", true) { playFavPlaylist(fp, false) }
         item("＋  Thêm vào cuối hàng đợi") { playFavPlaylist(fp, true) }
+        item("☰  Xem các bài bên trong") { showFavPlItems(fp) }
+        item("✏  Đổi tên danh sách") { renameFavPlaylist(fp) }
         item("🗑  Xoá danh sách này") {
             confirmDanger("XOÁ DANH SÁCH PHÁT?", fp.name, "Danh sách này sẽ bị xoá khỏi Yêu thích.") { removeFavPlaylist(fp) }
         }
         dlg = showSheet(body, 560)
         (body.getChildAt(1) as? View)?.post { body.getChildAt(1).requestFocus() }
+    }
+
+    private fun renameFavPlaylist(fp: FavPlaylist) {
+        val c = core ?: return
+        val et = EditText(this)
+        et.hint = "Tên danh sách phát"
+        et.setText(fp.name)
+        et.setSelection(et.text.length)
+        et.setSingleLine(true)
+        et.inputType = InputType.TYPE_CLASS_TEXT
+        val d = track(
+            AlertDialog.Builder(this)
+                .setTitle("Đổi tên danh sách phát")
+                .setView(et)
+                .setPositiveButton("Lưu") { _, _ ->
+                    val n = et.text.toString().trim().take(80)
+                    val pos = favPls.indexOfFirst { it.id == fp.id }
+                    if (n.isNotEmpty() && pos >= 0) {
+                        favPls[pos] = favPls[pos].copy(name = n)
+                        FavPlaylists.save(c.settings.sp, favPls)
+                        toast("Đã đổi tên thành: $n")
+                        if (favMode && favTab == 0) renderFavs(pos)
+                    }
+                }
+                .setNegativeButton("Hủy", null)
+        )
+        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+    }
+
+    /** Hop chon bai de them vao 1 danh sach phat: tu Yeu thich (loc theo ten) hoac tu ket qua tim kiem. */
+    private fun showSongPicker(listName: String, fromSearch: Boolean, has: () -> Set<String>, onAdd: (SearchHit) -> Boolean) {
+        var dlg: AlertDialog? = null
+        var src: List<SearchHit> = if (fromSearch) emptyList() else favs.filter { it.kind == "video" }
+        var flt = ""
+        var job: Job? = null
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl(if (fromSearch) "🔍  Thêm từ tìm kiếm" else "❤  Thêm từ Yêu thích", 30, TXT, true), lin(-1, -2))
+        body.addView(lbl("Vào danh sách: $listName", 17, MUTED, false, 1), lin(-1, -2, t = 6))
+        val st = lbl("", 17, MUTED, false, 1)
+        val lb = LinearLayout(this)
+        lb.orientation = LinearLayout.VERTICAL
+        fun fill() {
+            val f = TextNorm.norm(flt)
+            val list = if (fromSearch || f.isEmpty()) src else src.filter { TextNorm.norm(it.title).contains(f) || TextNorm.norm(it.channel).contains(f) }
+            if (!fromSearch) st.text = when {
+                src.isEmpty() -> "Chưa có video yêu thích."
+                list.isEmpty() -> "Không có bài nào khớp."
+                else -> "${list.size} bài"
+            }
+            lb.removeAllViews()
+            val have = has()
+            for (h in list.take(150)) {
+                val r = LinearLayout(this)
+                r.orientation = LinearLayout.HORIZONTAL
+                r.gravity = Gravity.CENTER_VERTICAL
+                r.setPadding(p(8), p(6), p(8), p(6))
+                r.addView(IconView(this, "note", PINK), lin(p(26), p(26)))
+                val info = LinearLayout(this)
+                info.orientation = LinearLayout.VERTICAL
+                info.addView(lbl(h.title, 22, TXT, true, 1), lin(-1, -2))
+                val dur = if (h.durationSec > 0) " · ${mmss(h.durationSec * 1000L)}" else ""
+                info.addView(lbl("${h.channel}$dur", 16, MUTED, false, 1), lin(-1, -2, t = 2))
+                r.addView(info, lin(0, -2, 1f, l = 12))
+                val added = h.videoId in have
+                val b = iconBtn(if (added) "check" else "plus", false, if (added) GREEN else TXT, "Thêm vào danh sách") { }
+                val ic = b.getChildAt(0) as IconView
+                b.setOnClickListener { if (onAdd(h)) ic.set("check", GREEN) }
+                r.addView(b, lin(p(56), p(46), l = 8))
+                lb.addView(r, lin(-1, -2))
+            }
+        }
+        if (fromSearch) {
+            val et = filterEdit("Nhập tên bài hoặc ca sĩ rồi bấm TÌM") { }
+            fun doSearch() {
+                val q = et.text.toString().trim()
+                if (q.isEmpty()) return
+                val kara = core?.controller?.karaoke?.value ?: false
+                st.text = "Đang tìm…"
+                job?.cancel()
+                job = scope.launch {
+                    try {
+                        val r = withContext(Dispatchers.IO) { SearchService.search(q, 0, kara) }
+                        if (dlg?.isShowing != true) return@launch
+                        src = r.first.filter { it.kind == "video" }
+                        st.text = if (src.isEmpty()) "Không thấy kết quả nào." else "${src.size} kết quả"
+                        fill()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        st.text = "Không tìm được, thử lại"
+                    }
+                }
+            }
+            et.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            et.setOnEditorActionListener { _, _, _ -> doSearch(); true }
+            val sr = LinearLayout(this)
+            sr.orientation = LinearLayout.HORIZONTAL
+            sr.gravity = Gravity.CENTER_VERTICAL
+            sr.addView(et, lin(0, p(58), 1f))
+            sr.addView(sheetBtn("TÌM", true) { doSearch() }, lin(p(120), p(58), l = 10))
+            body.addView(sr, lin(-1, -2, t = 10))
+            st.text = "Gõ tên bài rồi bấm TÌM"
+        } else {
+            body.addView(filterEdit("Lọc theo tên bài hoặc ca sĩ") { flt = it; fill() }, lin(-1, p(58), t = 10))
+        }
+        body.addView(st, lin(-1, -2, l = 6, t = 6))
+        val sv = ScrollView(this)
+        sv.isVerticalScrollBarEnabled = false
+        sv.addView(lb, FrameLayout.LayoutParams(-1, -2))
+        body.addView(sv, lin(-1, p(380), t = 4))
+        val fr = LinearLayout(this)
+        fr.orientation = LinearLayout.HORIZONTAL
+        fr.gravity = Gravity.END
+        fr.addView(sheetBtn("XONG", false) { dlg?.dismiss() }, lin(p(150), p(60)))
+        body.addView(fr, lin(-1, -2, t = 14))
+        dlg = showSheet(body, 1060)
+        fill()
+    }
+
+    /** Xem cac bai ben trong 1 danh sach phat yeu thich: moi bai co icon phat ngay / them hang doi / yeu thich / xoa khoi danh sach. */
+    private fun showFavPlItems(fp: FavPlaylist) {
+        val c = core ?: return
+        val editable = fp.plId.isEmpty() // danh sach tu hang doi: xoa duoc tung bai; playlist YouTube thi chi xem
+        var hits: List<SearchHit> = if (editable) fp.items else emptyList()
+        var dlg: AlertDialog? = null
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("☰  ${fp.name}", 28, TXT, true, 2), lin(-1, -2))
+        val st = lbl("", 17, MUTED, false, 1)
+        body.addView(st, lin(-1, -2, l = 6, t = 6))
+        val lb = LinearLayout(this)
+        lb.orientation = LinearLayout.VERTICAL
+        fun fill() {
+            st.text = if (hits.isEmpty()) "Danh sách này đang trống." else "${hits.size} bài"
+            lb.removeAllViews()
+            for (h in hits.take(200)) {
+                val r = LinearLayout(this)
+                r.orientation = LinearLayout.HORIZONTAL
+                r.gravity = Gravity.CENTER_VERTICAL
+                r.setPadding(p(8), p(6), p(8), p(6))
+                r.addView(IconView(this, "note", PINK), lin(p(26), p(26)))
+                val info = LinearLayout(this)
+                info.orientation = LinearLayout.VERTICAL
+                info.addView(lbl(h.title, 22, TXT, true, 1), lin(-1, -2))
+                val dur = if (h.durationSec > 0) " · ${mmss(h.durationSec * 1000L)}" else ""
+                info.addView(lbl("${h.channel}$dur", 16, MUTED, false, 1), lin(-1, -2, t = 2))
+                r.addView(info, lin(0, -2, 1f, l = 12))
+                r.addView(iconBtn("play", true, Color.WHITE, "Phát ngay") {
+                    playNowItem(h.videoId, h.title, h.channel, h.durationSec)
+                    dlg?.dismiss()
+                }, lin(p(56), p(46), l = 8))
+                r.addView(iconBtn("queue_add", false, TXT, "Thêm vào hàng đợi") { addHit(h, false) }, lin(p(56), p(46), l = 8))
+                r.addView(heartIconBtn(h), lin(p(56), p(46), l = 8))
+                if (editable) {
+                    r.addView(iconBtn("trash", false, TXT, "Xoá khỏi danh sách") {
+                        confirmDanger("XOÁ BÀI KHỎI DANH SÁCH?", h.title, "Bài này sẽ bị xoá khỏi danh sách phát “${fp.name}”.") {
+                            val pos = favPls.indexOfFirst { it.id == fp.id }
+                            if (pos >= 0) {
+                                val nl = hits.filter { it.videoId != h.videoId }
+                                favPls[pos] = favPls[pos].copy(items = nl, count = nl.size)
+                                FavPlaylists.save(c.settings.sp, favPls)
+                                hits = nl
+                                fill()
+                                toast("Đã xoá khỏi danh sách phát")
+                                if (favMode && favTab == 0) renderFavs(0)
+                            }
+                        }
+                    }, lin(p(56), p(46), l = 8))
+                }
+                lb.addView(r, lin(-1, -2))
+            }
+        }
+        fun addToList(h: SearchHit): Boolean {
+            val pos = favPls.indexOfFirst { it.id == fp.id }
+            if (pos < 0) return false
+            if (hits.any { it.videoId == h.videoId }) { toast("Bài này đã có trong danh sách"); return false }
+            if (hits.size >= 200) { toast("Danh sách đã đủ 200 bài"); return false }
+            val nl = hits + SearchHit(h.videoId, h.title, h.channel, h.durationSec)
+            favPls[pos] = favPls[pos].copy(items = nl, count = nl.size)
+            FavPlaylists.save(c.settings.sp, favPls)
+            hits = nl
+            fill()
+            toast("Đã thêm vào danh sách phát: ${h.title}")
+            if (favMode && favTab == 0) renderFavs(pos)
+            return true
+        }
+        if (editable) {
+            val ar = LinearLayout(this)
+            ar.orientation = LinearLayout.HORIZONTAL
+            ar.addView(sheetBtn("＋  Thêm từ Yêu thích", false) {
+                showSongPicker(fp.name, false, { hits.map { it.videoId }.toSet() }) { addToList(it) }
+            }, lin(0, p(52), 1f, r = 10))
+            ar.addView(sheetBtn("🔍  Thêm từ tìm kiếm", false) {
+                showSongPicker(fp.name, true, { hits.map { it.videoId }.toSet() }) { addToList(it) }
+            }, lin(0, p(52), 1f))
+            body.addView(ar, lin(-1, -2, t = 10))
+        }
+        val sv = ScrollView(this)
+        sv.isVerticalScrollBarEnabled = false
+        sv.addView(lb, FrameLayout.LayoutParams(-1, -2))
+        body.addView(sv, lin(-1, p(420), t = 6))
+        val fr = LinearLayout(this)
+        fr.orientation = LinearLayout.HORIZONTAL
+        fr.gravity = Gravity.END
+        fr.addView(sheetBtn("ĐÓNG", false) { dlg?.dismiss() }, lin(p(150), p(60)))
+        body.addView(fr, lin(-1, -2, t = 14))
+        dlg = showSheet(body, 1060)
+        if (editable) fill() else {
+            st.text = "Đang tải danh sách phát…"
+            scope.launch {
+                try {
+                    hits = withContext(Dispatchers.IO) { SearchService.playlistVideos(fp.plId, 200) }
+                    if (dlg?.isShowing == true) fill()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    st.text = "Không tải được danh sách phát"
+                }
+            }
+        }
     }
 
     /** Menu playlist trong ket qua tim kiem: mo / them vao hang doi / yeu thich. */
@@ -2675,6 +3208,7 @@ class MainActivity : Activity(), IframeHost {
         if (q.isEmpty()) return
         val c = core ?: return
         hideSuggest()
+        if (ytMode) { ytSearchFromBar(q); return }
         // Dan link YouTube -> them thang bai do
         if (q.contains("youtu") && Util.parseVideoId(q) != null) {
             addFromLink(q)
@@ -2700,16 +3234,6 @@ class MainActivity : Activity(), IframeHost {
         if (q.isNotEmpty()) tvSearch(q)
     }
 
-    private fun renderKaraokeBtn(on: Boolean) {
-        karaokeBtn.contentDescription = if (on) "Karaoke bật" else "Karaoke tắt"
-        focusable(
-            karaokeBtn,
-            if (on) box(RED, 34, 2, RED) else box(PANEL, 34, 2, BORDER),
-            if (on) box(RED, 34, 3, CYAN) else box(FOCUS, 34, 3, CYAN)
-        )
-        karaokeLbl.setTextColor(if (on) Color.WHITE else TXT2)
-        karaokeDot.background = box(if (on) Color.WHITE else 0xFF6A6A80.toInt(), 14)
-    }
 
     private fun tvSearch(q: String) {
         val c = core ?: return
@@ -2754,6 +3278,7 @@ class MainActivity : Activity(), IframeHost {
     /** OK tren mot playlist: mo danh sach video cua playlist (cuon het thi tu tai them, nhu YouTube). */
     private fun openPlaylist(h: SearchHit) {
         val c = core ?: return
+        if (ytMode) { ytRunSearch("pl:" + h.videoId, true); return }
         val cur = c.controller.search.value.query
         if (!SearchService.isSubQuery(cur)) {
             plReturn = cur.takeIf { it.isNotEmpty() }
@@ -2768,6 +3293,7 @@ class MainActivity : Activity(), IframeHost {
     /** Mo video cua kenh theo "ch:<ma video>" hoac "uc:<ma kenh>"; BACK quay lai ket qua truoc. */
     private fun openChannelQuery(q: String) {
         val c = core ?: return
+        if (ytMode) { ytRunSearch(q, true); return }
         val cur = c.controller.search.value.query
         if (!SearchService.isSubQuery(cur)) {
             plReturn = cur.takeIf { it.isNotEmpty() }
@@ -3042,7 +3568,8 @@ class MainActivity : Activity(), IframeHost {
      */
     private fun autoFullscreenCheck(c: Core) {
         val fsSec = c.settings.fullscreenSec
-        val eligible = fsSec > 0 && !fullscreen && lastUi.state == PState.PLAYING && dialogs == 0 && !searchEt.hasFocus()
+        val eligible = fsSec > 0 && !fullscreen && lastUi.state == PState.PLAYING && dialogs == 0 && !searchEt.hasFocus() &&
+            !(ytMode && !ytWatching)
         if (!eligible) {
             if (countdownTv.visibility != View.GONE) countdownTv.visibility = View.GONE
             return
@@ -3264,6 +3791,38 @@ class MainActivity : Activity(), IframeHost {
         return b
     }
 
+    /** Nut vuong chi co icon (dung trong cac danh sach: phat ngay, them hang doi, yeu thich, xoa...). */
+    private fun iconBtn(icon: String, red: Boolean, tint: Int, desc: String, onClick: () -> Unit): FrameLayout {
+        val b = FrameLayout(this)
+        focusable(
+            b,
+            if (red) box(RED, 14) else box(PANEL2, 14, 2, BORDER),
+            box(if (red) RED else BTN2, 14, 3, CYAN)
+        )
+        b.addView(IconView(this, icon, tint), FrameLayout.LayoutParams(p(26), p(26), Gravity.CENTER))
+        b.contentDescription = desc
+        b.setOnClickListener { onClick() }
+        return b
+    }
+
+    /** Nut tim yeu thich dung trong cac danh sach: hong = da yeu thich, xam = chua. Bam de them / bo (bo thi hoi xac nhan). */
+    private fun heartIconBtn(h: SearchHit): FrameLayout {
+        val b = iconBtn("heart", false, if (isFav(h.videoId)) PINK else MUTED, "Yêu thích") { }
+        val ic = b.getChildAt(0) as IconView
+        b.setOnClickListener {
+            if (isFav(h.videoId)) {
+                confirmDanger("BỎ YÊU THÍCH VIDEO?", h.title, "Video sẽ bị xoá khỏi tab Video trong Yêu thích.", "BỎ YÊU THÍCH") {
+                    removeFav(h)
+                    ic.set("heart", MUTED)
+                }
+            } else {
+                addFav(h)
+                ic.set("heart", PINK)
+            }
+        }
+        return b
+    }
+
     private fun showQr() {
         (qrCard.parent as? ViewGroup)?.removeView(qrCard)
         val c = core
@@ -3376,7 +3935,26 @@ class MainActivity : Activity(), IframeHost {
             catDialog?.dismiss()
             createCategoryDialog()
         }
-        body.addView(add, lin(-1, p(58)))
+        val kRow = LinearLayout(this)
+        kRow.orientation = LinearLayout.HORIZONTAL
+        kRow.gravity = Gravity.CENTER_VERTICAL
+        kRow.setPadding(p(18), 0, p(18), 0)
+        focusable(kRow, box(PANEL2, 22, 2, BORDER), box(FOCUS, 22, 3, CYAN))
+        kRow.addView(IconView(this, "karaoke", TXT), lin(p(30), p(30)))
+        kRow.addView(lbl("Karaoke", 22, TXT, true), lin(0, -2, 1f, l = 12))
+        val kPill = lbl(if (karaokeOn) "BẬT" else "TẮT", 18, if (karaokeOn) Color.WHITE else MUTED, true)
+        kPill.background = box(if (karaokeOn) RED else PANEL, 16, 2, if (karaokeOn) RED else BORDER)
+        kPill.setPadding(p(14), p(4), p(14), p(4))
+        kRow.addView(kPill, lin(-2, -2))
+        kRow.setOnClickListener {
+            toggleKaraokeFromTv()
+            val on = core?.controller?.karaoke?.value == true
+            kPill.text = if (on) "BẬT" else "TẮT"
+            kPill.setTextColor(if (on) Color.WHITE else MUTED)
+            kPill.background = box(if (on) RED else PANEL, 16, 2, if (on) RED else BORDER)
+        }
+        body.addView(kRow, lin(-1, p(58)))
+        body.addView(add, lin(-1, p(58), t = 10))
         body.addView(sectionLabel("DANH MỤC ÂM NHẠC"), lin(-1, -2, l = 8, t = 14, b = 8))
         val sv = ScrollView(this)
         sv.isVerticalScrollBarEnabled = false
@@ -3997,52 +4575,112 @@ class MainActivity : Activity(), IframeHost {
     private fun showSettings(sel: Int = 0) {
         val c = core ?: return
         val s = c.settings
-        val items = arrayOf(
-            "Trình phát: ${s.backend}",
-            "Độ phân giải tối đa: ${s.maxHeight}p",
-            "Tự phát bài gợi ý khi hàng đợi trống: ${if (s.seedAutoplay) "BẬT" else "TẮT"}",
-            "Số bài mỗi hàng kết quả: ${s.gridCols}",
-            "Tự phóng lớn video sau: ${if (s.fullscreenSec == 0) "TẮT" else "${s.fullscreenSec} giây"}",
-            "Phụ đề (CC): ${if (s.subsOff) "TẮT" else "BẬT"}",
-            "Khôi phục 5 thể loại mặc định",
-            "Đặt lại ghép nối (ngắt mọi điện thoại)",
-            "Xong"
+        val two = s.settingsTwoCols
+        var dlg: AlertDialog? = null
+        fun onOff(b: Boolean) = if (b) "BẬT" else "TẮT"
+        class SRow(val label: String, val value: () -> String, val reopen: Boolean = false, val act: () -> Unit)
+        val rows = listOf(
+            SRow("Trình phát", { s.backend }) {
+                s.backend = when (s.backend) { "AUTO" -> "EXOPLAYER"; "EXOPLAYER" -> "IFRAME"; else -> "AUTO" }
+                c.controller.applyBackendChange()
+            },
+            SRow("Độ phân giải tối đa", { "${s.maxHeight}p" }) {
+                c.controller.setMaxHeight(when (s.maxHeight) { 360 -> 480; 480 -> 720; 720 -> 1080; else -> 360 })
+            },
+            SRow("Tự phát gợi ý khi hết hàng đợi", { onOff(s.seedAutoplay) }) { s.seedAutoplay = !s.seedAutoplay; c.controller.applySeedChange() },
+            SRow("Số bài mỗi hàng kết quả", { s.gridCols.toString() }) {
+                s.gridCols = when (s.gridCols) { 1 -> 2; 2 -> 3; 3 -> 4; else -> 1 }
+                applyGridCols(s.gridCols)
+            },
+            SRow("Tự phóng lớn video sau", { if (s.fullscreenSec == 0) "TẮT" else "${s.fullscreenSec} giây" }) { cycleFullscreenSec(false) },
+            SRow("Phụ đề (CC)", { if (s.subsOff) "TẮT" else "BẬT" }) { s.subsOff = !s.subsOff; c.controller.applySubsChange() },
+            SRow("Hiển thị 2 cột", { onOff(two) }, true) { s.settingsTwoCols = !two }
         )
-        track(
-            AlertDialog.Builder(this)
-                .setTitle("Cài đặt Youtube Player")
-                .setItems(items) { d, which ->
-                    d.dismiss()
-                    when (which) {
-                        0 -> {
-                            s.backend = when (s.backend) { "AUTO" -> "EXOPLAYER"; "EXOPLAYER" -> "IFRAME"; else -> "AUTO" }
-                            c.controller.applyBackendChange()
-                        }
-                        1 -> c.controller.setMaxHeight(when (s.maxHeight) { 360 -> 480; 480 -> 720; 720 -> 1080; else -> 360 })
-                        2 -> { s.seedAutoplay = !s.seedAutoplay; c.controller.applySeedChange() }
-                        3 -> { s.gridCols = when (s.gridCols) { 1 -> 2; 2 -> 3; 3 -> 4; else -> 1 }; applyGridCols(s.gridCols) }
-                        4 -> {
-                            val opts = intArrayOf(3, 5, 10, 15, 30, 60, 0)
-                            val cur = opts.indexOf(s.fullscreenSec)
-                            s.fullscreenSec = opts[(cur + 1) % opts.size]
-                            lastControlAt = SystemClock.elapsedRealtime()
-                        }
-                        5 -> { s.subsOff = !s.subsOff; c.controller.applySubsChange() }
-                        6 -> {
-                            val have = cats.map { it.name }
-                            Cats.defaults().filter { it.name !in have }.reversed().forEach { cats.add(0, it) }
-                            Cats.save(c.settings.sp, cats)
-                            selCat = -1
-                            renderCats()
-                            toast("Đã khôi phục các thể loại mặc định")
-                        }
-                        7 -> { confirmReset(); return@setItems }
-                        else -> return@setItems
-                    }
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("⚙  Cài đặt Youtube Player", 30, TXT, true), lin(-1, -2, b = 12))
+
+        // Do rong cot ten = ten dai nhat cua cot do -> nut BAT/TAT nam sat ngay sau ten, khong bi day ra xa
+        val meter = lbl("", 21, TXT, true)
+        val colW = IntArray(2)
+        rows.forEachIndexed { i, r ->
+            val col = if (two) i % 2 else 0
+            colW[col] = maxOf(colW[col], Math.ceil(meter.paint.measureText(r.label).toDouble()).toInt() + p(6))
+        }
+        val cells = ArrayList<View>()
+        val pills = ArrayList<TextView>()
+        fun pillColor(v: String) = when (v) { "TẮT" -> MUTED; "BẬT" -> GREEN; else -> CYAN }
+        fun refreshAll() {
+            rows.forEachIndexed { i, r ->
+                val v = r.value()
+                pills[i].text = v
+                pills[i].setTextColor(pillColor(v))
+            }
+        }
+        fun cell(i: Int): View {
+            val r = rows[i]
+            val v = LinearLayout(this)
+            v.orientation = LinearLayout.HORIZONTAL
+            v.gravity = Gravity.CENTER_VERTICAL
+            v.setPadding(p(16), p(8), p(16), p(8))
+            focusable(v, box(PANEL2, 16, 2, BORDER), box(FOCUS, 16, 3, CYAN))
+            v.addView(lbl(r.label, 21, TXT, true, 1), lin(colW[if (two) i % 2 else 0], -2))
+            val init = r.value()
+            val pill = lbl(init, 21, pillColor(init), true, 1)
+            pill.setPadding(p(12), p(4), p(12), p(4))
+            pill.background = box(0x22FFFFFF, 12)
+            v.addView(pill, lin(-2, -2, l = 10))
+            pills.add(pill)
+            v.setOnClickListener {
+                r.act()
+                if (r.reopen) {
+                    dlg?.dismiss()
+                    showSettings(i)
+                } else {
                     qualText.text = "Tối đa ${s.maxHeight}p · ${s.backend}"
-                    showSettings(which)
+                    refreshAll()
                 }
-        ).also { it.listView?.setSelection(sel) }
+            }
+            cells.add(v)
+            return v
+        }
+        if (two) {
+            var i = 0
+            while (i < rows.size) {
+                val line = LinearLayout(this)
+                line.orientation = LinearLayout.HORIZONTAL
+                line.addView(cell(i), lin(0, p(60), 1f, r = 10))
+                if (i + 1 < rows.size) line.addView(cell(i + 1), lin(0, p(60), 1f)) else line.addView(View(this), lin(0, p(60), 1f))
+                body.addView(line, lin(-1, -2, b = 10))
+                i += 2
+            }
+        } else {
+            for (i in rows.indices) body.addView(cell(i), lin(-1, p(60), b = 10))
+        }
+        val reset = sheetBtn("Khôi phục 5 thể loại mặc định", false) {
+            val have = cats.map { it.name }
+            Cats.defaults().filter { it.name !in have }.reversed().forEach { cats.add(0, it) }
+            Cats.save(c.settings.sp, cats)
+            selCat = -1
+            renderCats()
+            toast("Đã khôi phục các thể loại mặc định")
+        }
+        val pair = sheetBtn("Đặt lại ghép nối", true) { dlg?.dismiss(); confirmReset() }
+        val done = sheetBtn("XONG", false) { dlg?.dismiss() }
+        if (two) {
+            val ar = LinearLayout(this)
+            ar.orientation = LinearLayout.HORIZONTAL
+            ar.addView(reset, lin(0, p(56), 1.4f, r = 10))
+            ar.addView(pair, lin(0, p(56), 1f, r = 10))
+            ar.addView(done, lin(0, p(56), 0.7f))
+            body.addView(ar, lin(-1, -2, t = 6))
+        } else {
+            body.addView(reset, lin(-1, p(56), t = 6))
+            body.addView(pair, lin(-1, p(56), t = 10))
+            body.addView(done, lin(-1, p(56), t = 10))
+        }
+        dlg = showSheet(body, if (two) 1000 else 620)
+        cells.getOrNull(sel.coerceIn(0, cells.size - 1))?.post { cells.getOrNull(sel.coerceIn(0, cells.size - 1))?.requestFocus() }
     }
 
     private fun confirmReset() {
@@ -4070,6 +4708,12 @@ class MainActivity : Activity(), IframeHost {
     }
 
     override fun onBackPressed() {
+        if (ytMode) {
+            if (ytWatching) { ytLeaveWatch(true); return }
+            if (ytTab != "home") { ytOpenTab("home"); return }
+            confirmExit()
+            return
+        }
         // Dang xem ben trong mot playlist -> BACK quay lai ket qua tim kiem truoc do
         val q = core?.controller?.search?.value?.query ?: ""
         val back = plReturn
@@ -4137,6 +4781,7 @@ class MainActivity : Activity(), IframeHost {
     private fun pickVideo(h: SearchHit) {
         stopEditing(true)
         hideSuggest()
+        if (ytMode) { ytPlay(h); return }
         addHit(h, false)
     }
 
@@ -4179,11 +4824,73 @@ class MainActivity : Activity(), IframeHost {
             addRow(suggestRow(icon, q, "", if (icon == "🕘") pin else null) { pickQuery(q) })
         }
         if (t.isEmpty()) {
+            // GOI Y THONG MINH theo thoi quen: the loai hay nghe vao gio nay, ca si hay nghe, cum hay tim,
+            // bai hay nghe vao gio nay va bai giong bai dang phat. Chua co thoi quen nao thi khong hien.
+            val habitIds = HashSet<String>()
+            run {
+                val sp = c.settings.sp
+                val chips = ArrayList<HabitChip>()
+                for (qk in Habits.quickForNow(sp)) {
+                    if (seen.add(TextNorm.norm(qk.q))) chips.add(HabitChip("🕒  " + qk.name, true) { pickQuery(qk.q) })
+                }
+                for (chn in PlayHistory.topChannels(2)) {
+                    val nm = chn.first
+                    val vid = chn.second
+                    if (seen.add(TextNorm.norm(nm))) {
+                        chips.add(HabitChip("🎤  $nm", false) {
+                            if (searchEt.hasFocus() || suggestVisible) stopEditing(true)
+                            hideSuggest()
+                            openChannel(SearchHit(vid, nm, nm, 0))
+                        })
+                    }
+                }
+                for (q in QueryStats.top(sp, 3, 2)) {
+                    if (seen.add(TextNorm.norm(q))) chips.add(HabitChip("🔁  $q", false) { pickQuery(q) })
+                }
+                val songs = Habits.songsForNow(2, emptySet())
+                val cur = c.controller.currentItem()
+                val curOk = cur != null && Util.parseVideoId(cur.videoId) == cur.videoId
+                if (chips.isNotEmpty() || songs.isNotEmpty() || curOk) {
+                    suggestBox.addView(
+                        lbl("🧠 Theo thói quen của bạn · ${Habits.slotName()} · OK để chọn", 18, MUTED, true),
+                        lin(-2, -2, l = 8, b = 6)
+                    )
+                    if (chips.isNotEmpty()) {
+                        val flow = FlowLayout(this)
+                        for (hc in chips.take(6)) {
+                            val tv = lbl(hc.label, 22, TXT, true, 1)
+                            tv.tag = "sugg"
+                            tv.gravity = Gravity.CENTER
+                            tv.setPadding(p(22), 0, p(22), 0)
+                            focusable(
+                                tv,
+                                box(if (hc.strong) 0x55FF1744 else BTN, 24, 2, if (hc.strong) RED else BTN_BORDER),
+                                box(FOCUS_CARD, 24, 4, CYAN)
+                            )
+                            tv.setOnClickListener { hc.act() }
+                            flow.addView(tv, lin(-2, p(50), r = 10, b = 8))
+                        }
+                        suggestBox.addView(flow, lin(-1, -2, b = 4))
+                    }
+                    for (h in songs) {
+                        habitIds.add(h.videoId)
+                        addRow(suggestRow("🕒", h.title, h.channel) { pickVideo(h) })
+                    }
+                    if (curOk && cur != null) {
+                        val now = SearchHit(cur.videoId, cur.title, cur.channel, cur.durationSec)
+                        addRow(suggestRow("🎯", "Giống bài đang phát: ${cur.title}", "") {
+                            stopEditing(true)
+                            hideSuggest()
+                            openRelated(now)
+                        })
+                    }
+                }
+            }
             // bang chu de xo xuong ngay duoi o nhap chu: bam la xem ngay (khong can go)
-            suggestBox.addView(buildTopicRow(), lin(-1, p(62), b = 8))
+            suggestBox.addView(buildTopicRow(), lin(-1, -2, b = 4))
             // o tim kiem dang trong: hien cac cum da tim + bai nghe gan day de chon thay vi go
             val qs = SearchHistory.load(c.settings.sp).take(5)
-            val rec = PlayHistory.recent(2)
+            val rec = PlayHistory.recent(4).filter { it.videoId !in habitIds }.take(2)
             if (qs.isNotEmpty() || rec.isNotEmpty()) {
                 suggestBox.addView(lbl("Tìm gần đây · chọn thay vì gõ · giữ OK để ghim thành thể loại", 18, MUTED, true), lin(-2, -2, l = 8, b = 6))
             }
@@ -4193,7 +4900,7 @@ class MainActivity : Activity(), IframeHost {
                 addRow(suggestRow("🎵", h.title, h.channel) { pickVideo(h) })
             }
             // Goi y cho ban: CUNG nguon voi trang Goi y (khong can mang, hien ngay neu da tai san)
-            val skipIds = rec.map { it.videoId }.toSet()
+            val skipIds = (rec.map { it.videoId } + habitIds).toSet()
             val pg = sharedForYou()
             var fyHits = pg.peek(5, skipIds)
             if (fyHits.isEmpty()) fyHits = HomeFeed.forYou(c.settings.sp, 5, skipIds).map { it.hit }
@@ -4296,12 +5003,9 @@ class MainActivity : Activity(), IframeHost {
         Triple("🧠", "Khám phá", "khám phá kiến thức thú vị")
     )
 
+    /** Cac chip chu de: tu xuong hang 2, hang 3... khi het cho (khong con nam an tren 1 hang cuon ngang). */
     private fun buildTopicRow(): View {
-        val hs = android.widget.HorizontalScrollView(this)
-        hs.isHorizontalScrollBarEnabled = false
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        hs.addView(row, FrameLayout.LayoutParams(-2, -2))
+        val flow = FlowLayout(this)
         for (tp in TOPICS) {
             val tv = lbl(tp.first + "  " + tp.second, 25, TXT, true, 1)
             tv.tag = "sugg"
@@ -4313,9 +5017,9 @@ class MainActivity : Activity(), IframeHost {
                 val q = tp.third
                 if (q == null) openForYou() else pickQuery(q)
             }
-            row.addView(tv, lin(-2, p(56), r = 12))
+            flow.addView(tv, lin(-2, p(56), r = 12, b = 10))
         }
-        return hs
+        return flow
     }
 
     private val PHRASES = listOf("nhạc", "remix", "karaoke", "lyrics", "beat", "mới nhất", "không lời", "playlist")
@@ -4405,6 +5109,11 @@ class MainActivity : Activity(), IframeHost {
     /** "Bai giong bai nay": hien danh sach bai lien quan de chon tiep (BACK quay lai noi truoc do). */
     private fun openRelated(h: SearchHit) {
         val c = core ?: return
+        if (ytMode && !h.videoId.startsWith("local:")) {
+            SearchService.setTitle("rel:" + h.videoId, h.title)
+            ytRunSearch("rel:" + h.videoId, true)
+            return
+        }
         if (h.videoId.startsWith("local:")) {
             toast("Bài trong máy không có bài giống")
             return
@@ -4944,6 +5653,35 @@ class MainActivity : Activity(), IframeHost {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) blackoutOff()
             return true
         }
+        // Vong nut nhanh: CH- / CH+ mo; dang mo thi mui ten chon nut theo huong, OK bam, Back / CH± dong
+        if (quickBarOpen()) {
+            val k = e.keyCode
+            val dir: IntArray? = when (k) {
+                KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(0, -1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(0, 1)
+                KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(-1, 0)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(1, 0)
+                else -> null
+            }
+            if (dir != null || k == KeyEvent.KEYCODE_BACK || isQuickKey(k)) {
+                if (e.action == KeyEvent.ACTION_DOWN) {
+                    lastControlAt = SystemClock.elapsedRealtime()
+                    rearmQuickBar()
+                    if (dir != null) radialMove(dir[0], dir[1]) else if (e.repeatCount == 0) hideQuickBar(true)
+                }
+                return true
+            }
+            if (e.action == KeyEvent.ACTION_DOWN) { lastControlAt = SystemClock.elapsedRealtime(); rearmQuickBar() }
+            return super.dispatchKeyEvent(e)
+        }
+        if (isQuickKey(e.keyCode) && dialogs == 0) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+                lastControlAt = SystemClock.elapsedRealtime()
+                if (fullscreen) exitFullscreen()
+                root.post { showQuickBar() }
+            }
+            return true
+        }
         if (e.action == KeyEvent.ACTION_DOWN && (e.keyCode == KeyEvent.KEYCODE_DPAD_UP || e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
             !fullscreen && dialogs == 0 && !isBlackout()
         ) {
@@ -4958,7 +5696,7 @@ class MainActivity : Activity(), IframeHost {
                 val nx = f.focusSearch(View.FOCUS_UP)
                 if (nx != null && nx in barFocus) {
                     lastControlAt = SystemClock.elapsedRealtime()
-                    catBtnView.requestFocus()
+                    (if (catBtnView.isShown) catBtnView else modeBtnView).requestFocus()
                     return true
                 }
             }
@@ -4972,6 +5710,910 @@ class MainActivity : Activity(), IframeHost {
             }
         }
         return super.dispatchKeyEvent(e)
+    }
+
+    // ================================================================== CHE DO: MUSIC, KARAOKE | YOUTUBE
+
+    private var ytMode = false
+    private var ytWatching = false
+    private var ytTab = "home"
+    private var ytCols = 4
+    private var ytGen = 0
+    private var ytJob: Job? = null
+    private var ytLoading = false
+    private var ytHasMore = false
+    private var ytPage = 0
+    private var ytQuery = ""
+    private var ytRow: LinearLayout? = null
+    private var ytRowN = 0
+    private val ytShown = HashSet<String>()
+    private val ytCards = ArrayList<View>()
+    private var ytMoreFn: (() -> Unit)? = null
+    private var ytRelFor = ""
+    private var ytLastCur = ""
+    private var ytPlayAt = 0L
+    private var ytReturnFocus: View? = null
+    private val ytNavBtns = LinkedHashMap<String, LinearLayout>()
+    private lateinit var ytSuggestHolder: FrameLayout
+    private lateinit var ytChipScroll: android.widget.HorizontalScrollView
+    private lateinit var ytChipRow: LinearLayout
+    private lateinit var ytListView: LinearLayout
+    private lateinit var ytGrid: LinearLayout
+    private lateinit var ytStatus: TextView
+    private lateinit var ytWatchView: LinearLayout
+    private lateinit var ytSlot: View
+    private lateinit var ytWTitle: TextView
+    private lateinit var ytWChan: TextView
+    private lateinit var ytPlayIcon: IconView
+    private lateinit var ytPlayBtn: FrameLayout
+    private lateinit var ytFavIcon: IconView
+    private lateinit var ytFavBtn: FrameLayout
+    private lateinit var ytRelBox: LinearLayout
+
+    private fun activeSlot(): View = if (ytMode && ytWatching && ::ytSlot.isInitialized) ytSlot else slot
+
+    /** Bam nut Che do: xo xuong ngay duoi nut, 2 lua chon. */
+    private fun showModeMenu() {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(sectionLabel("CHẾ ĐỘ"), lin(-1, -2, l = 8, b = 4))
+        var dlg: AlertDialog? = null
+        var focusRow: View? = null
+        fun opt(emoji: String, label: String, sub: String, yt: Boolean) {
+            val on = ytMode == yt
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(p(18), 0, p(18), 0)
+            focusable(r, if (on) box(0x33FF1744, 22, 2, RED) else box(PANEL2, 22, 2, BORDER), box(FOCUS, 22, 3, CYAN))
+            r.addView(lbl(emoji, 30, Color.WHITE, true), lin(-2, -2))
+            val tc = LinearLayout(this)
+            tc.orientation = LinearLayout.VERTICAL
+            tc.addView(lbl(label, 22, TXT, true, 1), lin(-1, -2))
+            tc.addView(lbl(sub, 16, MUTED, false, 1), lin(-1, -2, t = 2))
+            r.addView(tc, lin(0, -2, 1f, l = 14))
+            if (on) r.addView(IconView(this, "check", RED), lin(p(28), p(28)))
+            r.setOnClickListener { dlg?.dismiss(); setUiMode(yt) }
+            body.addView(r, lin(-1, p(76), t = 10))
+            if (on) focusRow = r
+        }
+        opt("🎤", "MUSIC, KARAOKE", "Nghe nhạc, hát karaoke, hàng đợi", false)
+        opt("▶", "YOUTUBE", "Xem video kiểu YouTube", true)
+        val d = showSheet(body, 520)
+        dlg = d
+        try {
+            val loc = IntArray(2)
+            modeBtnView.getLocationOnScreen(loc)
+            val w = d.window
+            if (w != null) {
+                val lp = w.attributes
+                lp.gravity = Gravity.TOP or Gravity.START
+                lp.x = (loc[0] + modeBtnView.width - p(520)).coerceAtLeast(0)
+                lp.y = loc[1] + modeBtnView.height + p(8)
+                lp.dimAmount = 0.35f
+                w.attributes = lp
+            }
+        } catch (e: Exception) {
+        }
+        focusRow?.requestFocus()
+    }
+
+    private fun setUiMode(yt: Boolean) {
+        if (ytMode == yt) return
+        Settings(this).uiMode = if (yt) "yt" else "music"
+        applyUiMode(yt, false)
+        toast(if (yt) "Chế độ YOUTUBE" else "Chế độ MUSIC, KARAOKE")
+        modeBtnView.post { modeBtnView.requestFocus() }
+    }
+
+    /** Doi giao dien giua 2 che do (thanh tren cung dung chung; phan than + vong CH+/CH- doi theo che do). */
+    private fun applyUiMode(yt: Boolean, initial: Boolean) {
+        ytMode = yt
+        hideSuggest()
+        if (!yt) ytLeaveWatch(false)
+        centerView.visibility = if (yt) View.GONE else View.VISIBLE
+        rightView.visibility = if (yt) View.GONE else View.VISIBLE
+        queuePanel.visibility = if (yt || queueHidden) View.GONE else View.VISIBLE
+        ytBodyView.visibility = if (yt) View.VISIBLE else View.GONE
+        catBtnView.visibility = if (yt) View.GONE else View.VISIBLE
+        // bang goi y tim kiem dung chung: chuyen sang khung cua che do dang dung
+        (suggestScroll.parent as? ViewGroup)?.removeView(suggestScroll)
+        if (yt) ytSuggestHolder.addView(suggestScroll, FrameLayout.LayoutParams(-1, -2))
+        else centerCol.addView(suggestScroll, 0, lin(-1, -2, t = 8))
+        videoBox.visibility = if (yt && !ytWatching) View.GONE else View.VISIBLE
+        if (!initial) rebuildQuickBar()
+        if (yt) {
+            if (core != null) ytOpenTab(ytTab)
+        } else {
+            dash.post { applyVideoBox(); fitSurface() }
+        }
+    }
+
+    private fun rebuildQuickBar() {
+        hideQuickBar(false)
+        if (::quickBar.isInitialized) root.removeView(quickBar)
+        quickBarBtns.clear()
+        radialPos.clear()
+        karaokeBtns.removeAll { it.second == 40 }
+        buildQuickBar()
+    }
+
+    // ---- Nut karaoke (hang nut duoi khung DANG PHAT, vong CH+/CH-, menu Danh Muc): dung chung 1 trang thai
+
+    private fun skinKaraoke(f: FrameLayout, on: Boolean, radius: Int) {
+        val bg = if (on) 0xFFE53935.toInt() else 0xFF6A6A80.toInt()
+        focusable(f, box(bg, radius), box(bg, radius, 4, CYAN))
+        f.contentDescription = if (on) "Karaoke bật" else "Karaoke tắt"
+    }
+
+    private fun renderKaraokeBtn(on: Boolean) {
+        karaokeOn = on
+        for (k in karaokeBtns) skinKaraoke(k.first, on, k.second)
+    }
+
+    private fun dockKaraoke(): FrameLayout {
+        val f = FrameLayout(this)
+        f.addView(IconView(this, "karaoke", Color.WHITE), FrameLayout.LayoutParams(p(40), p(40), Gravity.CENTER))
+        f.setOnClickListener { toggleKaraokeFromTv() }
+        karaokeBtns.add(Pair(f, DOCK / 2))
+        skinKaraoke(f, karaokeOn, DOCK / 2)
+        return f
+    }
+
+    // ---- Khung noi dung cua che do YOUTUBE (bo cuc kieu Stream Tube: hang dieu huong, the video lon, trang xem + video lien quan)
+
+    private fun buildYtBody(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+
+        val nav = LinearLayout(this)
+        nav.orientation = LinearLayout.HORIZONTAL
+        nav.gravity = Gravity.CENTER_VERTICAL
+        fun navBtn(key: String, emoji: String?, icon: String?, label: String, act: () -> Unit) {
+            val b = LinearLayout(this)
+            b.orientation = LinearLayout.HORIZONTAL
+            b.gravity = Gravity.CENTER
+            b.setPadding(p(20), 0, p(24), 0)
+            if (icon != null) b.addView(IconView(this, icon, TXT), lin(p(28), p(28)))
+            else b.addView(lbl(emoji ?: "", 26, TXT, true), lin(-2, -2))
+            b.addView(lbl(label, 22, TXT, true, 1), lin(-2, -2, l = 10))
+            b.contentDescription = label
+            b.setOnClickListener { act() }
+            ytNavBtns[key] = b
+            nav.addView(b, lin(-2, p(56), r = 12))
+        }
+        navBtn("home", "🏠", null, "Trang chủ") { ytOpenTab("home") }
+        navBtn("favs", null, "heart", "Yêu thích") { ytOpenTab("favs") }
+        navBtn("subs", "🔔", null, "Đăng ký") { ytOpenTab("subs") }
+        navBtn("lib", "📚", null, "Thư viện") { ytOpenTab("lib") }
+        navBtn("settings", null, "gear", "Cài đặt") { showSettings() }
+        nav.addView(spacer(), lin(0, 1, 1f))
+        navBtn("mode", null, "swap", "Chế độ") { showModeMenu() }
+        col.addView(nav, lin(-1, p(60)))
+
+        ytSuggestHolder = FrameLayout(this)
+        col.addView(ytSuggestHolder, lin(-1, -2, t = 6))
+
+        ytListView = LinearLayout(this)
+        ytListView.orientation = LinearLayout.VERTICAL
+        ytChipScroll = android.widget.HorizontalScrollView(this)
+        ytChipScroll.isHorizontalScrollBarEnabled = false
+        ytChipRow = LinearLayout(this)
+        ytChipRow.orientation = LinearLayout.HORIZONTAL
+        ytChipRow.gravity = Gravity.CENTER_VERTICAL
+        ytChipScroll.addView(ytChipRow, FrameLayout.LayoutParams(-2, -1))
+        ytListView.addView(ytChipScroll, lin(-1, p(56), t = 8, b = 6))
+        ytStatus = lbl("", 18, MUTED, false, 1)
+        ytListView.addView(ytStatus, lin(-1, p(28), l = 8))
+        val sv = ScrollView(this)
+        sv.isVerticalScrollBarEnabled = false
+        sv.clipToPadding = false
+        ytGrid = LinearLayout(this)
+        ytGrid.orientation = LinearLayout.VERTICAL
+        ytGrid.setPadding(p(4), p(6), p(4), p(20))
+        sv.addView(ytGrid, FrameLayout.LayoutParams(-1, -2))
+        ytListView.addView(sv, lin(-1, 0, 1f))
+
+        ytWatchView = buildYtWatch()
+        val content = FrameLayout(this)
+        content.addView(ytListView, FrameLayout.LayoutParams(-1, -1))
+        content.addView(ytWatchView, FrameLayout.LayoutParams(-1, -1))
+        col.addView(content, lin(-1, 0, 1f))
+        return col
+    }
+
+    private fun buildYtWatch(): LinearLayout {
+        val dm = resources.displayMetrics
+        val relW = p(540)
+        val leftW = dm.widthPixels - p(64) - relW - p(24)
+        val slotH = minOf(leftW * 9 / 16, dm.heightPixels - p(150 + 60 + 10 + 250)).coerceAtLeast(p(200))
+        val w = LinearLayout(this)
+        w.orientation = LinearLayout.HORIZONTAL
+        w.visibility = View.GONE
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        ytSlot = View(this)
+        left.addView(ytSlot, lin(-1, slotH, t = 8))
+        ytWTitle = lbl("", 30, TXT, true, 2)
+        left.addView(ytWTitle, lin(-1, -2, t = 12))
+        ytWChan = lbl("", 22, MUTED, false, 1)
+        left.addView(ytWChan, lin(-1, -2, t = 2))
+        val ctr = LinearLayout(this)
+        ctr.orientation = LinearLayout.HORIZONTAL
+        val b1 = tbtn("rew", false) { core?.controller?.seekTo(null, -10_000L) }
+        val b2 = tbtn("pause", true) {
+            val c = core ?: return@tbtn
+            if (lastUi.state == PState.PAUSED) c.controller.resume() else c.controller.pause()
+        }
+        ytPlayBtn = b2.first
+        ytPlayIcon = b2.second
+        val b3 = tbtn("next", false) { core?.controller?.skip() }
+        val b4 = tbtn("ff", false) { core?.controller?.seekTo(null, 10_000L) }
+        val bf = tbtn("heart", false) { toggleNowFav() }
+        ytFavBtn = bf.first
+        ytFavIcon = bf.second
+        val b5 = tbtn("fullscreen", false) {
+            lastControlAt = SystemClock.elapsedRealtime()
+            enterFullscreen()
+        }
+        val all = listOf(b1.first, b2.first, b3.first, b4.first, bf.first, b5.first)
+        all.forEachIndexed { i, v -> ctr.addView(v, lin(0, p(70), 1f, r = if (i < all.size - 1) 8 else 0)) }
+        left.addView(ctr, lin(-1, -2, t = 14))
+        w.addView(left, lin(0, -1, 1f))
+
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.VERTICAL
+        right.addView(lbl("VIDEO LIÊN QUAN", 22, MUTED, true), lin(-1, -2, l = 8, t = 8, b = 8))
+        val sv = ScrollView(this)
+        sv.isVerticalScrollBarEnabled = false
+        ytRelBox = LinearLayout(this)
+        ytRelBox.orientation = LinearLayout.VERTICAL
+        sv.addView(ytRelBox, FrameLayout.LayoutParams(-1, -2))
+        right.addView(sv, lin(-1, 0, 1f))
+        w.addView(right, lin(relW, -1, l = 24))
+        return w
+    }
+
+    private fun ytRenderNav() {
+        for ((k, b) in ytNavBtns) {
+            val on = k == ytTab
+            focusable(b, if (on) box(RED, 28) else box(PANEL2, 28, 2, BORDER), box(if (on) RED else FOCUS_CARD, 28, 4, CYAN))
+            val c0 = if (on) Color.WHITE else TXT
+            val first = b.getChildAt(0)
+            if (first is IconView) first.set(first.kind, c0) else if (first is TextView) first.setTextColor(c0)
+            (b.getChildAt(1) as? TextView)?.setTextColor(c0)
+        }
+    }
+
+    private fun ytSetChips(items: List<Pair<String, () -> Unit>>, sel: Int) {
+        ytChipRow.removeAllViews()
+        if (items.isEmpty()) {
+            ytChipScroll.visibility = View.GONE
+            return
+        }
+        ytChipScroll.visibility = View.VISIBLE
+        items.forEachIndexed { i, item ->
+            val on = i == sel
+            val t = lbl(item.first, 21, if (on) Color.WHITE else TXT, true, 1)
+            t.gravity = Gravity.CENTER
+            t.setPadding(p(22), 0, p(22), 0)
+            focusable(t, if (on) box(RED, 24) else box(PANEL2, 24, 2, BORDER), box(if (on) RED else FOCUS_CARD, 24, 4, CYAN))
+            t.setOnClickListener { item.second() }
+            ytChipRow.addView(t, lin(-2, p(48), r = 10))
+        }
+    }
+
+    private fun ytClear() {
+        ytGrid.removeAllViews()
+        ytCards.clear()
+        ytShown.clear()
+        ytRow = null
+        ytRowN = 0
+        ytMoreFn = null
+        ytHasMore = false
+    }
+
+    private fun ytStart(): Int {
+        ytJob?.cancel()
+        val gen = ++ytGen
+        ytLoading = false
+        ytClear()
+        return gen
+    }
+
+    private fun ytCardW(): Int {
+        val gw = resources.displayMetrics.widthPixels - p(64) - p(8)
+        return (gw - p(14) * (ytCols - 1)) / ytCols
+    }
+
+    private fun ytAppend(hits: List<SearchHit>) {
+        val cw = ytCardW()
+        for (h in hits) {
+            if (h.kind == "video" && Blocked.isBlocked(h)) continue
+            if (!ytShown.add(h.videoId)) continue
+            val row: LinearLayout = ytRow?.takeIf { ytRowN < ytCols } ?: LinearLayout(this).also {
+                it.orientation = LinearLayout.HORIZONTAL
+                ytGrid.addView(it, lin(-1, -2, b = 12))
+                ytRow = it
+                ytRowN = 0
+            }
+            val cv = ytCard(h, ytCards.size, cw)
+            row.addView(cv, lin(cw, -2, r = if (ytRowN < ytCols - 1) 14 else 0))
+            ytCards.add(cv)
+            ytRowN++
+        }
+    }
+
+    private fun ytCard(h: SearchHit, idx: Int, cw: Int): View {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.setPadding(p(8), p(8), p(8), p(10))
+        focusable(c, box(Color.TRANSPARENT, 18), box(FOCUS_CARD, 18, 4, CYAN))
+        val tw = cw - p(16)
+        val th = FrameLayout(this)
+        val iv = ImageView(this)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+        iv.setBackgroundColor(THUMB)
+        th.addView(iv, FrameLayout.LayoutParams(-1, -1))
+        val isPl = h.kind == "playlist"
+        if (h.durationSec > 0 || isPl) {
+            val d = lbl(if (isPl) (if (h.count > 0) "☰ ${h.count} video" else "☰ Playlist") else mmss(h.durationSec * 1000L), 16, Color.WHITE, true)
+            d.background = box(0xCC000000.toInt(), 6)
+            d.setPadding(p(8), p(2), p(8), p(2))
+            val dl = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END)
+            dl.setMargins(0, 0, p(8), p(8))
+            th.addView(d, dl)
+        }
+        c.addView(th, LinearLayout.LayoutParams(tw, tw * 9 / 16))
+        c.addView(lbl(h.title, 21, TXT, true, 2), lin(-1, -2, t = 10))
+        c.addView(lbl(h.channel, 18, MUTED, false, 1), lin(-1, -2, t = 2))
+        c.tag = CardTag(h, idx)
+        Img.load(iv, if (h.thumb.isNotEmpty()) h.thumb else Util.thumb(h.videoId))
+        c.setOnClickListener { ytPlay(h) }
+        c.setOnLongClickListener { if (isPl) showPlaylistMenu(h) else showCardMenu(h); true }
+        c.setOnFocusChangeListener { _, f ->
+            if (f && ytCards.indexOf(c) >= ytCards.size - ytCols * 2) ytMoreFn?.invoke()
+        }
+        return c
+    }
+
+    private fun ytRelCard(h: SearchHit, idx: Int): View {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.HORIZONTAL
+        c.setPadding(p(8), p(8), p(8), p(8))
+        focusable(c, box(Color.TRANSPARENT, 16), box(FOCUS_CARD, 16, 4, CYAN))
+        val tw = p(236)
+        val th = FrameLayout(this)
+        val iv = ImageView(this)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+        iv.setBackgroundColor(THUMB)
+        th.addView(iv, FrameLayout.LayoutParams(-1, -1))
+        if (h.durationSec > 0) {
+            val d = lbl(mmss(h.durationSec * 1000L), 15, Color.WHITE, true)
+            d.background = box(0xCC000000.toInt(), 6)
+            d.setPadding(p(6), p(1), p(6), p(1))
+            val dl = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END)
+            dl.setMargins(0, 0, p(6), p(6))
+            th.addView(d, dl)
+        }
+        c.addView(th, LinearLayout.LayoutParams(tw, tw * 9 / 16))
+        val tcol = LinearLayout(this)
+        tcol.orientation = LinearLayout.VERTICAL
+        tcol.addView(lbl(h.title, 20, TXT, true, 3), lin(-1, -2))
+        tcol.addView(lbl(h.channel, 17, MUTED, false, 1), lin(-1, -2, t = 4))
+        c.addView(tcol, lin(0, -2, 1f, l = 12))
+        c.tag = CardTag(h, idx)
+        Img.load(iv, if (h.thumb.isNotEmpty()) h.thumb else Util.thumb(h.videoId))
+        c.setOnClickListener { ytPlay(h) }
+        c.setOnLongClickListener { showCardMenu(h); true }
+        return c
+    }
+
+    // ---- Cac tab: Trang chu | Yeu thich | Dang ky | Thu vien
+
+    private fun ytOpenTab(key: String) {
+        val c = core ?: return
+        ytTab = key
+        ytLeaveWatch(false)
+        hideSuggest()
+        ytRenderNav()
+        val sp = c.settings.sp
+        val gen = ytStart()
+        when (key) {
+            "home" -> {
+                ytHomeChips(0)
+                ytLoadForYou(gen)
+            }
+            "favs" -> {
+                val items = ArrayList<Pair<String, () -> Unit>>()
+                items.add("Video" to { ytOpenTab("favs") })
+                for (f in favChannels.take(12)) items.add(f.name to { ytRunSearch("ch:" + f.videoId, true) })
+                for (fp in favPls.take(8)) items.add("☰ " + fp.name to { ytShowPlaylist(fp) })
+                ytSetChips(items, 0)
+                ytStatus.text = if (favs.isEmpty()) "Chưa có video yêu thích — giữ OK trên video để thêm" else "Yêu thích · ${favs.size} video · giữ OK: menu"
+                ytAppend(ArrayList(favs))
+            }
+            "subs" -> {
+                val items = ArrayList<Pair<String, () -> Unit>>()
+                items.add("Mới nhất" to { ytOpenTab("subs") })
+                val seen = HashSet<String>()
+                for (f in favChannels) if (seen.add(TextNorm.norm(f.name))) items.add(f.name to { ytRunSearch("ch:" + f.videoId, true) })
+                for (s in Subs.load(sp).take(40)) if (seen.add(TextNorm.norm(s.name))) items.add(s.name to { ytRunSearch("uc:" + s.id, true) })
+                ytSetChips(items.take(30), 0)
+                ytLoadSubsFeed(gen)
+            }
+            "lib" -> {
+                ytLibChips(0)
+                val hs = PlayHistory.recent(80).map { it.toHit() }
+                ytStatus.text = if (hs.isEmpty()) "Chưa có lịch sử xem" else "Thư viện · video xem gần đây"
+                ytAppend(hs)
+            }
+        }
+        // dua con tro ve nut cua tab dang mo
+        val nb = ytNavBtns[key]
+        val cf = currentFocus
+        if (nb != null && (cf == null || ytCards.contains(cf))) nb.post { nb.requestFocus() }
+    }
+
+    private fun ytHomeChips(sel: Int) {
+        ytSetChips(listOf(
+            "Dành cho bạn" to { ytHomeChip(0) },
+            "Thịnh hành" to { ytHomeChip(1) },
+            "Âm nhạc" to { ytHomeChip(2) },
+            "Trò chơi" to { ytHomeChip(3) },
+            "Công nghệ" to { ytHomeChip(4) },
+            "Trực tiếp" to { ytHomeChip(5) }
+        ), sel)
+    }
+
+    private fun ytHomeChip(i: Int) {
+        ytTab = "home"
+        ytRenderNav()
+        ytHomeChips(i)
+        val gen = ytStart()
+        when (i) {
+            0 -> ytLoadForYou(gen)
+            1 -> ytLoadHot(gen)
+            2 -> ytSearchGen(gen, "nhạc trẻ mới nhất")
+            3 -> ytSearchGen(gen, "gameplay game hay nhất")
+            4 -> ytSearchGen(gen, "công nghệ review điện thoại")
+            else -> ytSearchGen(gen, "live trực tiếp")
+        }
+    }
+
+    private fun ytLibChips(sel: Int) {
+        ytSetChips(listOf(
+            "Xem gần đây" to { ytOpenTab("lib") },
+            "Xem nhiều nhất" to {
+                ytLibChips(1)
+                ytStart()
+                val hs = PlayHistory.top(80, 1, emptySet()).map { it.toHit() }
+                ytStatus.text = if (hs.isEmpty()) "Chưa có lịch sử xem" else "Thư viện · xem nhiều nhất"
+                ytAppend(hs)
+            }
+        ), sel)
+    }
+
+    private fun ytShowPlaylist(fp: FavPlaylist) {
+        if (fp.plId.isNotEmpty()) {
+            ytRunSearch("pl:" + fp.plId, true)
+            return
+        }
+        ytLeaveWatch(false)
+        ytStart()
+        ytStatus.text = fp.name + " · " + fp.items.size + " video"
+        ytAppend(fp.items)
+    }
+
+    private fun ytLoadForYou(gen: Int) {
+        ytLoading = true
+        ytHasMore = true
+        ytStatus.text = "Gợi ý theo thói quen xem của bạn…"
+        val pager = sharedForYou()
+        ytMoreFn = { if (ytHasMore && !ytLoading && gen == ytGen) ytForYouMore(gen, pager, false) }
+        ytForYouMore(gen, pager, true)
+    }
+
+    private fun ytForYouMore(gen: Int, pager: HomeFeed.ForYouPager, first: Boolean) {
+        ytLoading = true
+        ytJob = scope.launch {
+            try {
+                val hits = withContext(Dispatchers.IO) { pager.next(if (first) 16 else 12) }
+                if (gen != ytGen) return@launch
+                ytAppend(hits)
+                ytHasMore = hits.isNotEmpty()
+                ytStatus.text = if (ytCards.isEmpty()) "Chưa có gợi ý — hãy gõ tên video vào ô tìm kiếm" else "Dành cho bạn · giữ OK: menu"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (gen == ytGen) {
+                    ytHasMore = false
+                    ytStatus.text = "Lỗi mạng, bấm Trang chủ để thử lại"
+                }
+            } finally {
+                if (gen == ytGen) ytLoading = false
+            }
+        }
+    }
+
+    private fun ytLoadHot(gen: Int) {
+        val sp = core?.settings?.sp ?: return
+        ytLoading = true
+        ytStatus.text = "Đang tải video thịnh hành…"
+        ytJob = scope.launch {
+            try {
+                val hits = withContext(Dispatchers.IO) { HomeFeed.hotVideos(sp) }
+                if (gen != ytGen) return@launch
+                ytAppend(hits)
+                ytStatus.text = if (ytCards.isEmpty()) "Không tải được video thịnh hành" else "Thịnh hành trên YouTube · giữ OK: menu"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (gen == ytGen) ytStatus.text = "Lỗi mạng"
+            } finally {
+                if (gen == ytGen) ytLoading = false
+            }
+        }
+    }
+
+    private fun ytLoadSubsFeed(gen: Int) {
+        val c = core ?: return
+        val sp = c.settings.sp
+        val fc = ArrayList(favChannels)
+        val cached = HomeFeed.cachedFeed(sp)
+        if (cached != null) ytAppend(cached.hits)
+        if (!HomeFeed.hasFeedSources(sp, fc)) {
+            ytStatus.text = "Chưa có kênh đăng ký — giữ OK trên video → Đăng ký kênh, hoặc nhập Takeout trong Cài đặt"
+            return
+        }
+        ytStatus.text = if (cached != null) "Video mới từ kênh đăng ký · đang cập nhật…" else "Đang tải video mới từ kênh đăng ký…"
+        if (cached != null && cached.fresh()) {
+            ytStatus.text = "Video mới từ kênh đăng ký · giữ OK: menu"
+            return
+        }
+        ytLoading = true
+        ytJob = scope.launch {
+            try {
+                val hits = withContext(Dispatchers.IO) { HomeFeed.buildFeed(sp, fc) { _ -> } }
+                if (gen != ytGen) return@launch
+                if (hits.isNotEmpty()) {
+                    ytClear()
+                    ytAppend(hits)
+                }
+                ytStatus.text = if (ytCards.isEmpty()) "Chưa có video mới từ các kênh" else "Video mới từ kênh đăng ký · giữ OK: menu"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (gen == ytGen) ytStatus.text = "Lỗi mạng"
+            } finally {
+                if (gen == ytGen) ytLoading = false
+            }
+        }
+    }
+
+    // ---- Tim kiem trong che do YOUTUBE (khong tu them chu karaoke)
+
+    private fun ytRunSearch(q: String, keepChips: Boolean = false) {
+        ytLeaveWatch(false)
+        val gen = ytStart()
+        if (!keepChips) {
+            ytTab = "search"
+            ytRenderNav()
+            ytSetChips(emptyList(), -1)
+        }
+        ytSearchGen(gen, q)
+    }
+
+    private fun ytSearchGen(gen: Int, q: String) {
+        ytQuery = q
+        ytPage = 0
+        ytHasMore = true
+        ytLoading = true
+        ytStatus.text = "Đang tải…"
+        ytMoreFn = { ytMoreSearch(gen) }
+        ytJob = scope.launch {
+            try {
+                val r = withContext(Dispatchers.IO) { SearchService.search(q, 0, false) }
+                if (gen != ytGen) return@launch
+                ytAppend(r.first)
+                ytHasMore = r.second
+                ytStatus.text = if (ytCards.isEmpty()) "Không tìm thấy kết quả" else ytTitleFor(q)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (gen == ytGen) {
+                    ytHasMore = false
+                    ytStatus.text = "Lỗi: " + (e.message ?: "mạng").take(80)
+                }
+            } finally {
+                if (gen == ytGen) ytLoading = false
+            }
+        }
+    }
+
+    private fun ytTitleFor(q: String): String = when {
+        q.startsWith("ch:") || q.startsWith("uc:") -> "Video của kênh · giữ OK: menu"
+        q.startsWith("pl:") -> "Danh sách phát · giữ OK: menu"
+        q.startsWith("rel:") -> "Video liên quan · giữ OK: menu"
+        else -> "Kết quả cho “$q” · giữ OK: menu"
+    }
+
+    private fun ytMoreSearch(gen: Int) {
+        if (ytLoading || !ytHasMore || gen != ytGen) return
+        ytLoading = true
+        val q = ytQuery
+        val page = ytPage + 1
+        ytJob = scope.launch {
+            try {
+                val r = withContext(Dispatchers.IO) { SearchService.search(q, page, false) }
+                if (gen != ytGen) return@launch
+                ytPage = page
+                val before = ytCards.size
+                ytAppend(r.first)
+                ytHasMore = r.second && ytCards.size > before
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (gen == ytGen) ytHasMore = false
+            } finally {
+                if (gen == ytGen) ytLoading = false
+            }
+        }
+    }
+
+    /** Nhap o tim kiem tren thanh tren cung khi dang o che do YOUTUBE. */
+    private fun ytSearchFromBar(q: String) {
+        val c = core ?: return
+        if (q.contains("youtu") && Util.parseVideoId(q) != null) {
+            addFromLink(q)
+            return
+        }
+        PlaylistLink.parse(q)?.let { id ->
+            ytRunSearch("pl:" + id)
+            return
+        }
+        SearchHistory.add(c.settings.sp, q)
+        ytRunSearch(q)
+    }
+
+    // ---- Trang xem video: video lon ben trai, video lien quan ben phai
+
+    private fun ytPlay(h: SearchHit) {
+        if (core == null) return
+        if (h.kind == "playlist") {
+            ytRunSearch("pl:" + h.videoId, true)
+            return
+        }
+        hideSuggest()
+        if (!ytWatching) ytReturnFocus = currentFocus
+        ytPlayAt = SystemClock.elapsedRealtime()
+        ytLastCur = h.videoId
+        ytEnterWatch(h)
+        playNowItem(h.videoId, h.title, h.channel, h.durationSec)
+        ytLoadRelated(h)
+    }
+
+    private fun ytEnterWatch(h: SearchHit) {
+        ytWatching = true
+        ytWTitle.text = h.title
+        ytWChan.text = h.channel
+        ytListView.visibility = View.GONE
+        ytWatchView.visibility = View.VISIBLE
+        videoBox.visibility = View.VISIBLE
+        ytWatchView.post { applyVideoBox(); fitSurface() }
+        ytPlayBtn.post { ytPlayBtn.requestFocus() }
+    }
+
+    private fun ytLeaveWatch(pause: Boolean) {
+        if (!ytWatching) return
+        ytWatching = false
+        ytWatchView.visibility = View.GONE
+        ytListView.visibility = View.VISIBLE
+        if (ytMode) videoBox.visibility = View.GONE
+        if (pause) core?.controller?.pause()
+        val back = ytReturnFocus
+        val tgt: View? = if (back != null && back.isAttachedToWindow && ytCards.contains(back)) back else (ytCards.firstOrNull() ?: ytNavBtns[ytTab])
+        tgt?.post { tgt.requestFocus() }
+    }
+
+    private fun ytLoadRelated(h: SearchHit) {
+        ytRelFor = h.videoId
+        ytRelBox.removeAllViews()
+        if (h.videoId.startsWith("local:")) return
+        val id = h.videoId
+        scope.launch {
+            val list: List<SearchHit> = try {
+                withContext(Dispatchers.IO) { SearchService.related(id, 30) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                emptyList()
+            }
+            if (!ytWatching || ytRelFor != id) return@launch
+            ytRelBox.removeAllViews()
+            var i = 0
+            for (r in list) {
+                if (r.kind != "video" || r.videoId == id || Blocked.isBlocked(r)) continue
+                ytRelBox.addView(ytRelCard(r, i++), lin(-1, -2, b = 10))
+            }
+            if (ytRelBox.childCount == 0) ytRelBox.addView(lbl("Chưa có video liên quan", 20, MUTED), lin(-1, -2, l = 8))
+        }
+    }
+
+    /** Cap nhat tieu de / nut theo bai dang phat (tu chuyen bai thi video lien quan doi theo). */
+    private fun ytSyncWatch() {
+        if (!ytWatching || !::ytWTitle.isInitialized) return
+        val cur = core?.controller?.currentItem() ?: return
+        if (ytWTitle.text.toString() != cur.title && cur.title.isNotBlank()) ytWTitle.text = cur.title
+        if (ytWChan.text.toString() != cur.channel) ytWChan.text = cur.channel
+        if (cur.videoId != ytLastCur && SystemClock.elapsedRealtime() - ytPlayAt > 2500L) {
+            ytLastCur = cur.videoId
+            if (cur.videoId != ytRelFor) ytLoadRelated(SearchHit(cur.videoId, cur.title, cur.channel, cur.durationSec))
+        }
+    }
+
+    // ------------------------------------------------------------------ Vong nut nhanh (di theo con tro)
+
+    private fun isQuickKey(k: Int) = k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_CHANNEL_UP
+
+    private fun quickBarOpen(): Boolean = ::quickBar.isInitialized && quickBar.visibility == View.VISIBLE
+
+    /** Vong tron 7 nut quanh 1 nut giua; tam vong dat ngay tai o dang chon. */
+    private fun buildQuickBar() {
+        class Spec(val icon: String?, val emoji: String?, val bg: Int, val name: String, val act: () -> Unit)
+        val specs: List<Spec> = if (ytMode) listOf(
+            Spec("search", null, 0xFFC62828.toInt(), "Tìm kiếm") { editBox.requestFocus() },
+            Spec(null, "🏠", 0xFF5E35B1.toInt(), "Trang chủ") { ytOpenTab("home") },
+            Spec("heart", null, 0xFFC2185B.toInt(), "Yêu thích") { ytOpenTab("favs") },
+            Spec(null, "🔔", 0xFF00838F.toInt(), "Đăng ký") { ytOpenTab("subs") },
+            Spec(null, "📚", 0xFF6D4C41.toInt(), "Thư viện") { ytOpenTab("lib") },
+            Spec("gear", null, 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() },
+            Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
+        ) else listOf(
+            Spec("search", null, 0xFFC62828.toInt(), "Tìm kiếm") { editBox.requestFocus() },
+            Spec("heart", null, 0xFFC2185B.toInt(), "Yêu thích") { showFavorites() },
+            Spec(null, "🕘", 0xFF6D4C41.toInt(), "Bài đã phát") { showPlayedLog() },
+            Spec("queue", null, 0xFF3949AB.toInt(), "Ẩn / hiện hàng đợi") {
+                toggleQueuePanel(quickBarPrev?.takeIf { it.isAttachedToWindow })
+            },
+            Spec("gear", null, 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() },
+            Spec("power", null, 0xFF455A64.toInt(), "Tắt màn hình") { blackoutOn() },
+            Spec(null, "🏠", 0xFF5E35B1.toInt(), "Trang chủ") { showHome() },
+            Spec("karaoke", null, 0xFFE53935.toInt(), "Karaoke") { toggleKaraokeFromTv() },
+            Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
+        )
+        val r = if (specs.size > 8) p(128) else p(112)
+        val bs = p(64)
+        val pad = p(14)
+        qbSize = 2 * r + bs + 2 * pad
+        quickBar = FrameLayout(this)
+        quickBar.background = box(0xE6101018.toInt(), 600, 3, CYAN)
+        quickBar.elevation = p(16).toFloat()
+        quickBar.visibility = View.GONE
+
+        // Nut giua: hien ten nut dang chon; bam OK khi chua chon = dong vong
+        qbHub = FrameLayout(this)
+        focusable(qbHub, box(PANEL2, 60, 3, BORDER), box(FOCUS, 60, 4, CYAN))
+        qbHubTv = lbl("", 15, TXT, true, 2)
+        qbHubTv.gravity = Gravity.CENTER
+        qbHub.addView(qbHubTv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        qbHub.contentDescription = "Đóng"
+        qbHub.setOnClickListener { hideQuickBar(true) }
+        val hs = p(88)
+        quickBar.addView(qbHub, FrameLayout.LayoutParams(hs, hs).also {
+            it.leftMargin = qbSize / 2 - hs / 2
+            it.topMargin = qbSize / 2 - hs / 2
+        })
+
+        specs.forEachIndexed { i, sp ->
+            val ang = Math.toRadians(-90.0 + i * 360.0 / specs.size)
+            val dx = (r * Math.cos(ang)).toFloat()
+            val dy = (r * Math.sin(ang)).toFloat()
+            val b = FrameLayout(this)
+            focusable(b, box(sp.bg, 40), box(sp.bg, 40, 4, CYAN))
+            if (sp.emoji != null) {
+                val tv = lbl(sp.emoji, 30, Color.WHITE, true)
+                tv.gravity = Gravity.CENTER
+                b.addView(tv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            } else {
+                b.addView(IconView(this, sp.icon ?: "dot", Color.WHITE), FrameLayout.LayoutParams(p(32), p(32), Gravity.CENTER))
+            }
+            b.contentDescription = sp.name
+            if (sp.name == "Karaoke") {
+                karaokeBtns.add(Pair(b, 40))
+                skinKaraoke(b, karaokeOn, 40)
+            }
+            b.setOnClickListener {
+                hideQuickBar(true)
+                sp.act()
+            }
+            b.setOnFocusChangeListener { _, has -> if (has) qbHubTv.text = sp.name }
+            quickBar.addView(b, FrameLayout.LayoutParams(bs, bs).also {
+                it.leftMargin = (qbSize / 2 + dx - bs / 2f).toInt()
+                it.topMargin = (qbSize / 2 + dy - bs / 2f).toInt()
+            })
+            quickBarBtns.add(b)
+            radialPos.add(floatArrayOf(dx, dy))
+        }
+        root.addView(quickBar, FrameLayout.LayoutParams(qbSize, qbSize, Gravity.TOP or Gravity.START))
+    }
+
+    private fun showQuickBar() {
+        if (!::quickBar.isInitialized || quickBarOpen() || isBlackout() || dialogs > 0) return
+        val f = currentFocus
+        quickBarPrev = if (f != null && f.isShown) f else null
+        qbHubTv.text = "Bấm mũi tên"
+        quickBar.alpha = 0f
+        quickBar.visibility = View.VISIBLE
+        quickBar.bringToFront()
+        quickBar.post {
+            placeQuickBar(quickBarPrev)
+            quickBar.alpha = 1f
+            qbHub.requestFocus()
+        }
+        rearmQuickBar()
+    }
+
+    /** Dat tam vong tron tai tam o dang chon; sat mep man hinh thi vong tu dich vao trong. */
+    private fun placeQuickBar(f: View?) {
+        val m = p(8)
+        val rl = IntArray(2)
+        root.getLocationOnScreen(rl)
+        var cx = root.width / 2
+        var cy = root.height / 2
+        if (f != null && f.width > 0) {
+            val fl = IntArray(2)
+            f.getLocationOnScreen(fl)
+            cx = fl[0] - rl[0] + f.width / 2
+            cy = fl[1] - rl[1] + f.height / 2
+        }
+        quickBar.x = (cx - qbSize / 2).coerceIn(m, maxOf(m, root.width - qbSize - m)).toFloat()
+        quickBar.y = (cy - qbSize / 2).coerceIn(m, maxOf(m, root.height - qbSize - m)).toFloat()
+    }
+
+    private fun rearmQuickBar() {
+        root.removeCallbacks(quickBarHide)
+        root.postDelayed(quickBarHide, 7000L)
+    }
+
+    private fun hideQuickBar(restore: Boolean) {
+        if (!quickBarOpen()) return
+        root.removeCallbacks(quickBarHide)
+        quickBar.visibility = View.GONE
+        if (restore) {
+            val prev = quickBarPrev
+            if (prev != null && prev.isAttachedToWindow && prev.isShown) prev.requestFocus()
+        }
+    }
+
+    /**
+     * Mui ten (dx, dy) tren vong: tu nut giua thi nhay thang toi nut nam o huong do;
+     * dang o 1 nut thi sang nut gan nhat theo huong do (khong phai di vong tung nut).
+     */
+    private fun radialMove(dx: Int, dy: Int) {
+        val cur = quickBarBtns.indexOfFirst { it.hasFocus() }
+        val cx = if (cur >= 0) radialPos[cur][0] else 0f
+        val cy = if (cur >= 0) radialPos[cur][1] else 0f
+        var best = -1
+        var bestScore = Float.MAX_VALUE
+        for (i in quickBarBtns.indices) {
+            if (i == cur) continue
+            val rx = radialPos[i][0] - cx
+            val ry = radialPos[i][1] - cy
+            val along = rx * dx + ry * dy
+            val perp = Math.abs(rx * dy - ry * dx)
+            val score: Float
+            if (cur >= 0) {
+                if (along <= 1f) continue
+                score = along + 2f * perp
+            } else {
+                if (along <= 1f) continue
+                score = -along + 0.6f * perp
+            }
+            if (score < bestScore) { bestScore = score; best = i }
+        }
+        if (best >= 0) quickBarBtns[best].requestFocus()
+        else if (cur >= 0) qbHub.requestFocus() // het nut theo huong do: ve nut giua
     }
 
     // ---- Di chuyen remote chinh xac giua: Mix / Goi y -> chip Tim nhanh -> chip loc (goi y tim kiem) -> luoi ket qua ----
@@ -5006,6 +6648,7 @@ class MainActivity : Activity(), IframeHost {
      * Mix cua toi / Tim nhanh (bi nhay vao thanh tim kiem hoac ket), nay chuyen focus theo thu tu co dinh, khong phu thuoc cach Android doan.
      */
     private fun navTopZone(up: Boolean): Boolean {
+        if (ytMode) return false
         val f = currentFocus ?: return false
         if (searchEt.hasFocus() || suggestVisible && (f.parent === suggestBox || f.tag == "sugg")) return false
         val fChips = filterChipViews()
@@ -5043,8 +6686,7 @@ class MainActivity : Activity(), IframeHost {
     }
 
     /** Phim phong to video ngay lap tuc (nhan lan nua thi thu nho vi moi phim deu thu nho). */
-    private fun isZoomKey(k: Int) = k == KeyEvent.KEYCODE_INFO || k == KeyEvent.KEYCODE_PROG_YELLOW ||
-        k == KeyEvent.KEYCODE_CHANNEL_UP
+    private fun isZoomKey(k: Int) = k == KeyEvent.KEYCODE_INFO || k == KeyEvent.KEYCODE_PROG_YELLOW
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val c = core

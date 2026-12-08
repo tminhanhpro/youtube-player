@@ -272,6 +272,7 @@ class Controller(
     private var listenId = ""
     private var listenSecs = 0
     private var listenDone = false
+    private var logDone = false
 
     private fun trackListening() {
         val item = current ?: return
@@ -279,10 +280,18 @@ class Controller(
             listenId = item.itemId
             listenSecs = 0
             listenDone = false
+            logDone = false
         }
-        if (listenDone || state != PState.PLAYING) return
+        if ((listenDone && logDone) || state != PState.PLAYING) return
         listenSecs++
-        if (listenSecs >= 20) {
+        // nhat ky "Bai da phat": MOI bai YouTube phat qua 5 giay (ke ca bai tu phat khi hang doi trong)
+        if (!logDone && listenSecs >= 5) {
+            logDone = true
+            if (Util.parseVideoId(item.videoId) == item.videoId) {
+                PlayLog.record(item.videoId, item.title, item.channel, item.durationSec)
+            }
+        }
+        if (!listenDone && listenSecs >= 20) {
             listenDone = true
             // chi tinh bai nguoi dung chon (khong tinh bai tu phat luc hang doi trong) va chi video YouTube that
             if (item.source == "USER" && Util.parseVideoId(item.videoId) == item.videoId) {
@@ -356,6 +365,7 @@ class Controller(
 
     fun start() {
         PlayHistory.init(app)
+        PlayLog.init(app)
         restore()
         try {
             val f = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
