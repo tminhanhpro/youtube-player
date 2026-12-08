@@ -318,6 +318,16 @@ object QueryStats {
         return m
     }
 
+    /** Toan bo bo dem (khoa chu thuong -> so lan tim), de sap xep goi y theo thoi quen. */
+    fun all(sp: SharedPreferences): Map<String, Int> = counts(sp)
+
+    /** Cac cum da tim tu [minCount] lan tro len (hien theo chu goc), tim nhieu nhat truoc. */
+    fun top(sp: SharedPreferences, n: Int, minCount: Int): List<String> {
+        val cnt = counts(sp)
+        return SearchHistory.load(sp).filter { (cnt[it.lowercase()] ?: 0) >= minCount }
+            .sortedByDescending { cnt[it.lowercase()] ?: 0 }.take(n)
+    }
+
     /**
      * Toi da [n] cum cho hang "Tim lai": 3 cum moi tim gan day nhat, tiep theo la cum tim nhieu nhat (tu 2 lan),
      * con thieu thi lay them cum gan day.
@@ -589,7 +599,10 @@ object LocalSuggest {
             val sc = score(q, qc, toks, ns, TextNorm.initials(ns), "")
             if (sc > 0 && ns != q) qs.add(Pair(s, sc))
         }
-        val queries = qs.sortedByDescending { it.second }.take(maxQueries).map { it.first }
+        val cnt = QueryStats.all(sp)
+        val queries = qs.sortedWith(
+            compareByDescending<Pair<String, Int>> { it.second }.thenByDescending { cnt[it.first.lowercase()] ?: 0 }
+        ).take(maxQueries).map { it.first }
         return Result(vids, queries)
     }
 }
@@ -636,4 +649,134 @@ object QuickChips {
     fun reset(sp: SharedPreferences) {
         sp.edit().remove(KEY).apply()
     }
+}
+
+
+/** Mot dong trong nhat ky bai da phat. slots = so lan phat theo khung gio (sang, chieu, toi, khuya). */
+class LogEntry(
+    val videoId: String,
+    var title: String,
+    var channel: String,
+    var durationSec: Int,
+    var plays: Int,
+    var last: Long,
+    val slots: IntArray = IntArray(4)
+) {
+    fun toHit(): SearchHit = SearchHit(videoId, title, channel, durationSec)
+}
+
+/**
+ * Nhat ky TAT CA bai da phat (ke ca bai tu phat khi hang doi trong): bai nao phat qua 5 giay thi duoc luu,
+ * moi bai chi 1 dong, bai vua nghe nam tren cung. Luu tren TV (filesDir/play_log.json), toi da 1000 bai.
+ * Dong thoi nho khung gio nghe de goi y theo thoi quen.
+ */
+object PlayLog {
+    private const val MAX = 1000
+    private val lock = Any()
+    private val list = ArrayList<LogEntry>()   // moi nhat o dau
+    private var file: File? = null
+    private var loaded = false
+
+    fun init(ctx: Context) {
+        synchronized(lock) {
+            if (loaded) return
+            loaded = true
+            val f = File(ctx.filesDir, "play_log.json")
+            file = f
+            try {
+                if (f.exists()) {
+                    val arr = JSONArray(f.readText(Charsets.UTF_8))
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val id = o.optString("i")
+                        if (id.isBlank()) continue
+                        val sl = IntArray(4)
+                        val sa = o.optJSONArray("s")
+                        if (sa != null) for (k in 0 until minOf(4, sa.length())) sl[k] = sa.optInt(k, 0)
+                        list.add(LogEntry(id, o.optString("t"), o.optString("c"), o.optInt("d", 0), o.optInt("p", 1), o.optLong("l", 0L), sl))
+                    }
+                    list.sortByDescending { it.last }
+                }
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    private fun saveLocked() {
+        val f = file ?: return
+        try {
+            val arr = JSONArray()
+            for (e in list) {
+                val sa = JSONArray()
+                for (v in e.slots) sa.put(v)
+                arr.put(
+                    JSONObject().put("i", e.videoId).put("t", e.title).put("c", e.channel)
+                        .put("d", e.durationSec).put("p", e.plays).put("l", e.last).put("s", sa)
+                )
+            }
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(arr.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                tmp.renameTo(f)
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    fun record(videoId: String, title: String, channel: String, durationSec: Int) {
+        if (videoId.isBlank() || title.isBlank()) return
+        synchronized(lock) {
+            val i = list.indexOfFirst { it.videoId == videoId }
+            val e = if (i >= 0) list.removeAt(i) else LogEntry(videoId, title, channel, durationSec, 0, 0L)
+            e.plays += 1
+            e.last = System.currentTimeMillis()
+            e.slots[TimeHabits.slot()] += 1
+            if (!title.startsWith("YouTube · ")) e.title = title
+            if (channel.isNotBlank()) e.channel = channel
+            if (durationSec > 0) e.durationSec = durationSec
+            list.add(0, e)
+            while (list.size > MAX) list.removeAt(list.size - 1)
+            saveLocked()
+        }
+    }
+
+    fun size(): Int = synchronized(lock) { list.size }
+
+    /** Tat ca bai da phat, bai vua nghe truoc. */
+    fun all(): List<LogEntry> = synchronized(lock) { ArrayList(list) }
+
+    /** Bai hay nghe vao khung gio [slot] (tu [minPlays] lan tro len), bo cac id trong [skip]. */
+    fun topForSlot(slot: Int, minPlays: Int, n: Int, skip: Set<String>): List<LogEntry> = synchronized(lock) {
+        list.filter { it.slots[slot] >= minPlays && it.videoId !in skip }
+            .sortedWith(compareByDescending<LogEntry> { it.slots[slot] }.thenByDescending { it.last })
+            .take(n)
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            list.clear()
+            saveLocked()
+        }
+    }
+}
+
+/** Goi y thong minh theo thoi quen, hien khi bam vao o tim kiem luc o con trong. */
+object Habits {
+    fun slotName(): String = when (TimeHabits.slot()) {
+        0 -> "buổi sáng"
+        1 -> "buổi chiều"
+        2 -> "buổi tối"
+        else -> "khuya"
+    }
+
+    /** Chip Tim nhanh duoc day len theo khung gio hien tai (nghe/tim tu 2 lan tro len trong khung gio nay). */
+    fun quickForNow(sp: SharedPreferences): List<Quick> {
+        val (ord, promoted) = TimeHabits.order(sp, QuickChips.load(sp))
+        return ord.filter { it.name in promoted }
+    }
+
+    /** Bai hay nghe vao khung gio hien tai. */
+    fun songsForNow(n: Int, skip: Set<String>): List<SearchHit> =
+        PlayLog.topForSlot(TimeHabits.slot(), 2, n, skip).map { it.toHit() }
 }

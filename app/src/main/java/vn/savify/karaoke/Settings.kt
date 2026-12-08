@@ -72,6 +72,16 @@ class Settings(ctx: Context) {
         get() = sp.getBoolean("subsOff", true)
         set(v) { sp.edit().putBoolean("subsOff", v).apply() }
 
+    /** Cua so Cai dat: true = xep 2 cot (mac dinh), false = 1 cot */
+    var settingsTwoCols: Boolean
+        get() = sp.getBoolean("settingsTwoCols", true)
+        set(v) { sp.edit().putBoolean("settingsTwoCols", v).apply() }
+
+    /** Che do giao dien: "music" (Music + Karaoke, mac dinh) | "yt" (YouTube). Nho theo lua chon cua nguoi dung. */
+    var uiMode: String
+        get() = sp.getString("uiMode", "music") ?: "music"
+        set(v) { sp.edit().putString("uiMode", v).apply() }
+
     var token: String
         get() {
             val t = sp.getString("token", null)

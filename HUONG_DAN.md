@@ -189,3 +189,16 @@ App không đăng nhập tài khoản YouTube nên không đọc được lịch
 - **Thumbnail to hơn** trong phần Gợi ý: khi hàng chờ đang hiện, hiển thị 2 cột thẻ lớn như lúc tìm kiếm (không bao giờ thu thành danh sách nhỏ 1 cột); ẩn hàng chờ thì tối đa 3 cột.
 - **Bảng chip + gợi ý khi vào ô tìm kiếm**: bảng nằm trong khung cuộn (cao tối đa ~60% màn hình). Vào ô tìm kiếm bấm **↓** là xuống hàng chip chủ đề, tiếp tục ↓ chọn các dòng gợi ý bên dưới (cụm đã tìm, bài nghe gần đây, ✨ Gợi ý, + cụm hay dùng); khung tự cuộn theo dòng đang chọn.
 - **Sửa lỗi remote ở Trang chủ**: bấm một chip **Tìm nhanh** ra kết quả rồi remote không lên lại được Mix của tôi / Tìm nhanh (phải bấm nút Trang chủ). Nay bấm chip không còn bị cướp focus về ô tìm kiếm, và ↑/↓ đi theo thứ tự cố định: Mix / Gợi ý → chip Tìm nhanh → chip lọc gợi ý tìm kiếm → lưới kết quả. Chip đổi thứ tự sau khi dùng thì con trỏ vẫn ở đúng chip đó.
+
+## Cập nhật: thanh tìm kiếm lên đầu trang, 2 hàng nút mới ở khung ĐANG PHÁT, Bài đã phát, gợi ý theo thói quen
+- **Thanh tìm kiếm nằm trên cùng**, từ chữ YOUTUBE PLAYER đến ô mạng/WiFi: 🎤 micro · ô nhập + XOÁ + TÌM + Danh Mục · Karaoke. Đã bỏ nhãn **MUSIC TV**. Dòng **“Kết quả cho …”** (và các dòng trạng thái khác) nằm ngay **dưới thanh tìm kiếm**. Hàng nút ngay dưới (Trang chủ, Mix, Gợi ý, Yêu thích, Ẩn/hiện hàng chờ, Tắt màn hình) giữ nguyên.
+- **Khung ĐANG PHÁT có thêm 2 hàng nút (to hơn) dưới thanh âm lượng:**
+  - **Hàng 1**: 🏠 Trang chủ · ❤ Yêu thích · Ẩn/hiện hàng chờ · **nút số giây tự phóng lớn** · ⏻ Tắt màn hình · 🕘 **Bài đã phát**. Các nút trùng chức năng với hàng nút dưới thanh tìm kiếm (hai nơi luôn đồng bộ: icon ẩn/hiện hàng chờ, màu nút Yêu thích).
+  - **Nút số giây**: nằm giữa nút Ẩn/hiện hàng chờ và Tắt màn hình, **hiện số giây thực tế ngay trong nút** (vd 5 / giây). Bấm để đổi 3 → 5 → 10 → 15 → 30 → 60 → TẮT rồi quay lại 3. Dùng chung với mục “Tự phóng lớn video sau” trong Cài đặt.
+  - **Hàng 2 (dưới cùng)**: 📁 Nhạc trong máy · ⬇ Tải sẵn · QR kết nối · ⚙ Cài đặt · ◐ Giao diện sáng/tối. (5 nút này đã chuyển từ hàng nút dưới thanh tìm kiếm và thanh trên cùng xuống đây.)
+- **Bài đã phát (🕘)**: lưu **mọi bài YouTube đã phát quá 5 giây**, kể cả bài tự phát khi hàng đợi trống; mỗi bài một dòng, bài vừa nghe nằm trên cùng, có số lần đã phát và “x phút/giờ/ngày trước”. Gõ để lọc theo tên bài/ca sĩ; **Phát ngay** hoặc **+ Hàng đợi**; **XOÁ NHẬT KÝ** để làm trống (không ảnh hưởng Yêu thích / Nghe gần đây). Lưu tối đa 1000 bài, ghi từ phiên bản này trở đi.
+- **Gợi ý thông minh theo thói quen** khi bấm vào ô tìm kiếm (ô còn trống, bàn phím hiện): đầu bảng có mục **🧠 Theo thói quen của bạn · buổi sáng/chiều/tối/khuya** gồm
+  - chip 🕒 thể loại bạn hay tìm vào đúng khung giờ này (từ 2 lần), chip 🎤 ca sĩ/kênh nghe nhiều nhất, chip 🔁 cụm bạn tìm từ 2 lần trở lên;
+  - dòng 🕒 bài bạn hay nghe vào khung giờ này (từ 2 lần);
+  - dòng 🎯 **Giống bài đang phát**.
+  Chưa có thói quen nào thì mục này không hiện. Khi đang gõ, các cụm tìm trùng điểm khớp được xếp theo số lần bạn đã tìm.
