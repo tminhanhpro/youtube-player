@@ -202,3 +202,17 @@ App không đăng nhập tài khoản YouTube nên không đọc được lịch
   - dòng 🕒 bài bạn hay nghe vào khung giờ này (từ 2 lần);
   - dòng 🎯 **Giống bài đang phát**.
   Chưa có thói quen nào thì mục này không hiện. Khi đang gõ, các cụm tìm trùng điểm khớp được xếp theo số lần bạn đã tìm.
+
+
+---
+## PROFILE (HỒ SƠ) VÀ ĐỒNG BỘ GIỮA TV SAMSUNG + ANDROID
+
+Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABASE_NGUOI_LON_TUOI.html** (mở bằng trình duyệt, in ra giấy được).
+
+- Nút **Profile** nằm ngay bên phải biểu tượng wifi. Chưa có profile: bấm để tạo (tên + mật khẩu + chọn 1 trong 10 biểu tượng). Đã có: xổ xuống danh sách để chọn, dưới cùng có nút **＋ Tạo profile mới**, **Đăng nhập hồ sơ khác**, **Mã khôi phục & đồng bộ**, **Sửa / xoá**.
+- Mỗi profile có riêng: Yêu thích, Kênh đăng ký, Danh sách phát, Lịch sử nghe, Đã phát, gợi ý tìm kiếm, thể loại, chip Tìm nhanh, mục chặn gợi ý và mã khôi phục. Cài đặt chung của TV (giao diện, chất lượng, mạng) không đổi theo profile.
+- Profile đầu tiên nhận luôn dữ liệu đang có trên TV (không mất gì). Đổi profile trên cùng TV không hỏi mật khẩu.
+- TV mới: **Đăng nhập** bằng tên + mật khẩu, hoặc **Nhập mã khôi phục** (tự vào hồ sơ, không cần tên + mật khẩu). Tên profile không được trùng với ai khác; mật khẩu chỉ để tránh trùng hồ sơ nên không cần phức tạp.
+- Cài đặt Supabase: chạy file `supabase_sync.sql` (chạy lại bản cũ vẫn an toàn), điền URL + ANON KEY: Tizen ở `js/syncconfig.js`, Android ở `SyncConfig.kt` (cả hai app phải điền giống nhau).
+- Đồng bộ tự chạy khi mở app, sau mỗi thay đổi (vài giây) và 3 phút/lần. Chưa đồng bộ: cài đặt chung của TV, hàng đợi đang phát.
+- Đổi profile trên TV Samsung sẽ nạp lại app (nhạc đang phát sẽ dừng); trên Android TV nhạc vẫn tiếp tục.

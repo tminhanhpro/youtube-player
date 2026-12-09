@@ -77,6 +77,12 @@ object PlayHistory {
     private var file: File? = null
     private var loaded = false
 
+    /** Nap lai tu file (sau khi doi profile). */
+    fun reload(ctx: Context) {
+        synchronized(lock) { loaded = false; map.clear() }
+        init(ctx)
+    }
+
     fun init(ctx: Context) {
         synchronized(lock) {
             if (loaded) return
@@ -152,6 +158,7 @@ object PlayHistory {
             pruneLocked()
             saveLocked()
         }
+        CloudSync.touch()
     }
 
     /** Nghe gan day nhat truoc. */
@@ -204,6 +211,7 @@ object PlayHistory {
             }
             pruneLocked()
             saveLocked()
+            CloudSync.touch()
             return map.size
         }
     }
@@ -211,6 +219,27 @@ object PlayHistory {
     fun clear() {
         synchronized(lock) {
             map.clear()
+            saveLocked()
+        }
+        CloudSync.noteHistClear()
+    }
+
+    /** Cho Dong bo: moi bai da nghe (n = tong so lan nghe, gom ca phan nhap tu Takeout; m = phan nhap tu Takeout). */
+    fun syncExport(): List<SyncCore.HE> = synchronized(lock) {
+        map.values.filter { it.total > 0 }.map {
+            SyncCore.HE(it.videoId, it.title, it.channel, it.durationSec, it.total, it.imp, it.last, null)
+        }
+    }
+
+    /** Cho Dong bo: thay toan bo lich su bang danh sach da gop (gom ban cua TV nay + cac TV khac). */
+    fun syncReplace(list: List<SyncCore.HE>) {
+        synchronized(lock) {
+            map.clear()
+            for (e in list) {
+                val m = minOf(e.m, e.n)
+                map[e.i] = HistEntry(e.i, e.t, e.c, e.d, e.n - m, m, e.l)
+            }
+            pruneLocked()
             saveLocked()
         }
     }
@@ -352,8 +381,13 @@ object QueryStats {
 object TimeHabits {
     private const val KEY = "tslots"
 
-    fun slot(): Int {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    fun slot(): Int = slotAt(System.currentTimeMillis())
+
+    /** Khung gio (0 sang, 1 trua-chieu, 2 toi, 3 khuya) cua 1 thoi diem; cung cach chia voi app Tizen. */
+    fun slotAt(ts: Long): Int {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = ts
+        val h = cal.get(Calendar.HOUR_OF_DAY)
         return when {
             h in 5..10 -> 0
             h in 11..16 -> 1
@@ -677,6 +711,12 @@ object PlayLog {
     private var file: File? = null
     private var loaded = false
 
+    /** Nap lai tu file (sau khi doi profile). */
+    fun reload(ctx: Context) {
+        synchronized(lock) { loaded = false; list.clear() }
+        init(ctx)
+    }
+
     fun init(ctx: Context) {
         synchronized(lock) {
             if (loaded) return
@@ -739,6 +779,7 @@ object PlayLog {
             while (list.size > MAX) list.removeAt(list.size - 1)
             saveLocked()
         }
+        CloudSync.touch()
     }
 
     fun size(): Int = synchronized(lock) { list.size }
@@ -756,6 +797,26 @@ object PlayLog {
     fun clear() {
         synchronized(lock) {
             list.clear()
+            saveLocked()
+        }
+        CloudSync.noteLogClear()
+    }
+
+    /** Cho Dong bo: moi bai da phat (n = so lan phat, s = so lan phat theo 4 khung gio). */
+    fun syncExport(): List<SyncCore.HE> = synchronized(lock) {
+        list.map { SyncCore.HE(it.videoId, it.title, it.channel, it.durationSec, it.plays, 0, it.last, it.slots.copyOf()) }
+    }
+
+    /** Cho Dong bo: thay toan bo nhat ky bang danh sach da gop. Bai chua co khung gio (tu TV Samsung) thi lay gio nghe cuoi. */
+    fun syncReplace(items: List<SyncCore.HE>) {
+        synchronized(lock) {
+            list.clear()
+            for (e in items) {
+                val sl = e.s?.copyOf() ?: IntArray(4).also { if (e.l > 0) it[TimeHabits.slotAt(e.l)] = 1 }
+                list.add(LogEntry(e.i, e.t, e.c, e.d, maxOf(1, e.n), e.l, sl))
+            }
+            list.sortByDescending { it.last }
+            while (list.size > MAX) list.removeAt(list.size - 1)
             saveLocked()
         }
     }

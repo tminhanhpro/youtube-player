@@ -89,6 +89,7 @@
   function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
 
   var qs = new URLSearchParams(location.search);
+  var goFavpl = qs.get('go') === 'favpl'; // QR 'Dan link playlist' tren TV -> mo san o dan link
   var token = qs.get('token');
   if (token) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 
@@ -1374,7 +1375,7 @@
       });
     });
 
-    try { if (/[?&]go=favpl\b/.test(location.search)) { showTab('favs'); setAddMode('favpl'); $('a-url').value = ''; openSheet('sheet-add'); setTimeout(function () { $('a-url').focus(); }, 300); } } catch (e) {}
+    try { if (goFavpl) { showTab('favs'); setAddMode('favpl'); $('a-url').value = ''; openSheet('sheet-add'); setTimeout(function () { $('a-url').focus(); }, 300); } } catch (e) {}
     setupScroll(); setupMoreFallback();
     poll();
   }

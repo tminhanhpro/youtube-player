@@ -1,0 +1,154 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Hướng dẫn cài hồ sơ + đồng bộ</title><style>body{font-family:Arial,Helvetica,sans-serif;font-size:24px;line-height:1.6;max-width:980px;margin:30px auto;padding:0 24px;color:#111}
+h1{font-size:40px;color:#b71c1c}h2{font-size:34px;background:#fff3e0;padding:10px 14px;border-left:10px solid #fb8c00;margin-top:50px}
+h3{font-size:30px;margin-top:34px;color:#0d47a1}li{margin:8px 0}b{background:#fffde7}code,pre{background:#eceff1;font-size:22px;padding:2px 6px;border-radius:6px}
+pre{padding:14px;white-space:pre-wrap;word-break:break-all}table{border-collapse:collapse;width:100%;font-size:22px}td,th{border:2px solid #555;padding:10px;vertical-align:top}th{background:#ffe0b2}
+blockquote{border-left:8px solid #e53935;background:#ffebee;margin:16px 0;padding:10px 16px}hr{margin:40px 0}@media print{body{font-size:20px}h2{break-before:page}}</style></head><body><h1>HƯỚNG DẪN CÀI &quot;HỒ SƠ + ĐỒNG BỘ&quot; (DÀNH CHO NGƯỜI LỚN TUỔI)</h1>
+<p>Làm một lần duy nhất. Làm chậm, từng bước, xong bước nào đánh dấu ✔ bước đó.</p>
+<p>Cần: máy tính (hoặc điện thoại) có mạng, và địa chỉ email của bạn.</p>
+<p><b>Để làm gì?</b> Mỗi người trong nhà có một &quot;hồ sơ&quot; riêng (tên + mật khẩu). Bài yêu thích, kênh đã đăng ký, lịch sử nghe của người đó</p>
+<p>được lưu trên mạng, nên mở TV nào cũng thấy giống nhau. Đổi TV mới chỉ cần gõ tên + mật khẩu (hoặc gõ &quot;mã khôi phục&quot;).</p>
+<hr>
+<h2>PHẦN A. TẠO CHỖ LƯU DỮ LIỆU MIỄN PHÍ (Supabase)</h2>
+<h3>Bước 1. Mở trang web</h3>
+<ol>
+<li>Mở trình duyệt (Chrome, Cốc Cốc...).
+</li>
+<li>Gõ vào ô địa chỉ: <b>supabase.com</b> rồi bấm Enter.
+</li>
+<li>Bấm nút <b>Start your project</b> (hoặc <b>Sign in</b>).
+</li>
+</ol>
+<h3>Bước 2. Tạo tài khoản</h3>
+<ol>
+<li>Chọn <b>Continue with GitHub</b> hoặc gõ email + mật khẩu của bạn để đăng ký.
+</li>
+<li>Vào hộp thư email, mở thư của Supabase, bấm nút xác nhận.
+</li>
+<li>✋ <b>Viết mật khẩu ra giấy</b> và cất kỹ.
+</li>
+</ol>
+<h3>Bước 3. Tạo một &quot;dự án&quot; (project)</h3>
+<ol>
+<li>Bấm nút <b>New project</b>.
+</li>
+<li><b>Name</b> (tên): gõ <code>ytplayer</code> (hoặc tên bạn thích, không dấu).
+</li>
+<li><b>Database Password</b> (mật khẩu): bấm nút <b>Generate a password</b>, rồi <b>chép ra giấy</b> (sau này gần như không dùng lại).
+</li>
+<li><b>Region</b>: chọn <b>Southeast Asia (Singapore)</b>.
+</li>
+<li>Bấm <b>Create new project</b>. Chờ khoảng 2 phút đến khi hết chữ &quot;Setting up your project&quot;.
+</li>
+</ol>
+<h3>Bước 4. Dán &quot;tờ hướng dẫn&quot; cho Supabase (file SQL)</h3>
+<ol>
+<li>Ở cột bên trái, bấm biểu tượng <b>SQL Editor</b> (hình <code>&gt;_</code>).
+</li>
+<li>Bấm <b>New query</b> (câu lệnh mới).
+</li>
+<li>Mở file <b>supabase_sync.sql</b> (file đi kèm bộ app này) bằng Notepad (chuột phải → Mở bằng → Notepad).
+</li>
+<li>Bấm vào trong chữ, nhấn <b>Ctrl + A</b> (chọn hết), rồi <b>Ctrl + C</b> (sao chép).
+</li>
+<li>Quay lại trang Supabase, bấm vào ô trống lớn, nhấn <b>Ctrl + V</b> (dán).
+</li>
+<li>Bấm nút xanh <b>Run</b> (hoặc nhấn Ctrl + Enter).
+</li>
+<li>Phía dưới hiện chữ <b>Success. No rows returned</b> là xong ✔.
+</li>
+</ol>
+<p>   - Nếu hiện chữ đỏ (lỗi): chụp màn hình gửi người thân giúp, <b>đừng bấm Run lần nữa</b> cho đến khi biết lỗi gì.</p>
+<p>   - Chạy lại file này lần thứ hai thì vẫn an toàn, không mất gì.</p>
+<h3>Bước 5. Lấy 2 dòng &quot;địa chỉ&quot; và &quot;chìa khóa&quot;</h3>
+<ol>
+<li>Cột bên trái, bấm biểu tượng <b>bánh răng ⚙ Project Settings</b> (dưới cùng).
+</li>
+<li>Bấm mục <b>Data API</b> (hoặc <b>API</b>).
+</li>
+<li>Tìm dòng <b>Project URL</b>, có dạng <code>https://abcdxyz.supabase.co</code> → bấm nút sao chép bên cạnh. Dán vào Notepad, ghi chú &quot;ĐỊA CHỈ&quot;.
+</li>
+<li>Tìm dòng <b>anon public</b> (hoặc <b>Publishable key</b>), chữ rất dài, bắt đầu bằng <code>eyJ...</code> hoặc <code>sb_publishable_...</code> → bấm sao chép. Dán vào Notepad, ghi chú &quot;CHÌA KHÓA&quot;.
+</li>
+<li>Lưu file Notepad lại. (Chìa khóa này được phép để trong app, không phải bí mật lớn.)
+</li>
+</ol>
+<hr>
+<h2>PHẦN B. ĐIỀN 2 DÒNG VÀO APP (nhờ người thân giúp nếu ngại)</h2>
+<h3>Với app Android TV</h3>
+<ol>
+<li>Mở file <code>app/src/main/java/vn/savify/karaoke/SyncConfig.kt</code> bằng Notepad.
+</li>
+<li>Có 2 dòng:
+<pre>const val URL = &quot;&quot;
+const val ANON_KEY = &quot;&quot;</pre>
+</li>
+<li>Dán ĐỊA CHỈ vào giữa 2 dấu ngoặc kép dòng 1, dán CHÌA KHÓA vào giữa 2 dấu ngoặc kép dòng 2. Ví dụ:
+<pre>const val URL = &quot;https://abcdxyz.supabase.co&quot;
+const val ANON_KEY = &quot;eyJhbGciOi...rất dài...&quot;</pre>
+</li>
+<li>Lưu file, đóng gói (build) app như mọi lần và cài lên TV.
+</li>
+</ol>
+<h3>Với app Samsung (Tizen)</h3>
+<ol>
+<li>Mở file <code>1-APP-TV/js/syncconfig.js</code> bằng Notepad.
+</li>
+<li>Có 2 dòng:
+<pre>url: &#x27;&#x27;,
+anonKey: &#x27;&#x27;</pre>
+</li>
+<li>Dán ĐỊA CHỈ vào giữa 2 dấu nháy dòng <code>url</code>, dán CHÌA KHÓA vào giữa 2 dấu nháy dòng <code>anonKey</code>. Ví dụ:
+<pre>url: &#x27;https://abcdxyz.supabase.co&#x27;,
+anonKey: &#x27;eyJhbGciOi...rất dài...&#x27;</pre>
+</li>
+<li>Lưu file, đóng gói lại app và cài lên TV.
+</li>
+</ol>
+<blockquote>Cả hai app phải điền <b>giống hệt nhau</b> 2 dòng này thì mới dùng chung dữ liệu.</blockquote>
+<hr>
+<h2>PHẦN C. DÙNG TRÊN TV</h2>
+<p>Nút <b>PROFILE</b> nằm ngay bên phải biểu tượng wifi trên thanh trên cùng.</p>
+<h3>1) Tạo hồ sơ đầu tiên</h3>
+<ol>
+<li>Bấm nút <b>Tạo profile</b>.
+</li>
+<li>Gõ <b>Tên</b> (ví dụ: Ông Ba). Tên <b>không được trùng</b> với người khác đã dùng.
+</li>
+<li>Gõ <b>Mật khẩu</b> (đơn giản, ít nhất 3 ký tự, ví dụ <code>123456</code>). Mật khẩu chỉ để khỏi trùng hồ sơ, <b>không cần phức tạp</b>.
+</li>
+<li>Chọn 1 trong 10 biểu tượng cho đẹp.
+</li>
+<li>Bấm <b>Tạo profile</b>. Bài yêu thích, kênh, lịch sử đang có trên TV sẽ thuộc về hồ sơ này, <b>không mất gì</b>.
+</li>
+</ol>
+<h3>2) Thêm người khác trong nhà</h3>
+<ol>
+<li>Bấm nút Profile (có tên bạn) → bấm <b>＋ Tạo profile mới</b>.
+</li>
+<li>Gõ tên, mật khẩu, chọn biểu tượng → <b>Tạo profile</b>. Hồ sơ mới bắt đầu trống, riêng biệt.
+</li>
+</ol>
+<h3>3) Đổi qua lại giữa các hồ sơ trên cùng TV</h3>
+<p>Bấm nút Profile → bấm vào tên cần dùng. <b>Không hỏi mật khẩu.</b></p>
+<h3>4) Mang hồ sơ sang TV mới</h3>
+<p>Có <b>2 cách</b>, chọn cách nào cũng được:</p>
+<ul>
+<li><b>Cách 1: gõ tên + mật khẩu.</b> Bấm nút Profile → <b>Đăng nhập</b> → gõ tên và mật khẩu → vào đúng hồ sơ, đủ bài yêu thích và lịch sử.</li>
+<li><b>Cách 2: gõ mã khôi phục</b> (không cần tên, mật khẩu). Ở TV cũ: Profile → <b>Mã khôi phục &amp; đồng bộ</b> → đọc mã (ví dụ <code>K7QD-4MPX</code>). Ở TV mới: Profile → <b>Nhập mã khôi phục</b> → gõ mã → tự vào hồ sơ.</li>
+</ul>
+<p>Chỉ cần gõ mật khẩu <b>một lần</b> lúc đăng nhập ở TV mới. Sau đó đổi qua lại hồ sơ không hỏi lại.</p>
+<h3>5) Sửa tên, đổi biểu tượng, xóa hồ sơ</h3>
+<p>Bấm nút Profile → <b>Sửa tên / biểu tượng / xoá</b>.</p>
+<hr>
+<h2>NẾU GẶP LỖI</h2>
+<table>
+<tr><th>Thông báo trên TV</th><th>Cách xử lý</th></tr>
+<tr><td>Chưa cấu hình Supabase</td><td>Làm lại <b>Phần B</b> (điền 2 dòng), đóng gói lại app</td></tr>
+<tr><td>Chưa chạy supabase_sync.sql</td><td>Làm lại <b>Bước 4</b> (dán và bấm Run)</td></tr>
+<tr><td>Sai khóa Supabase</td><td>Chìa khóa dán sai hoặc thiếu chữ. Làm lại <b>Bước 5</b> rồi <b>Phần B</b></td></tr>
+<tr><td>Tên đã có người dùng</td><td>Chọn tên khác (thêm số, ví dụ &quot;Ông Ba 2&quot;), hoặc bấm <b>Đăng nhập</b> nếu là hồ sơ của bạn</td></tr>
+<tr><td>Sai tên hoặc mật khẩu</td><td>Gõ lại; tên không phân biệt chữ hoa/thường và dấu</td></tr>
+<tr><td>Không kết nối được mạng</td><td>Kiểm tra wifi của TV rồi thử lại</td></tr>
+</table>
+<p><b>Quên cả mật khẩu lẫn mã khôi phục?</b> Mở một TV đang còn đăng nhập hồ sơ đó: Profile → Mã khôi phục &amp; đồng bộ để xem mã.</p>
+<p><b>Lưu ý an toàn:</b> đừng dùng mật khẩu ngân hàng, email, mạng xã hội cho hồ sơ này. Chỉ đặt mật khẩu đơn giản dùng riêng cho app.</p></body></html>

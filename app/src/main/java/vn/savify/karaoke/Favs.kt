@@ -74,8 +74,8 @@ data class FavPlaylist(
 )
 
 object FavPlaylists {
-    private const val MAX = 60
-    private const val MAX_ITEMS = 200
+    private const val MAX = 300        // = gioi han app Tizen (de dong bo 2 chieu khong cat bot)
+    private const val MAX_ITEMS = 1000
 
     fun load(sp: SharedPreferences): MutableList<FavPlaylist> {
         val out = ArrayList<FavPlaylist>()

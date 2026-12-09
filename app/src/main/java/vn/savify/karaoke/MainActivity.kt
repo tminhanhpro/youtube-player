@@ -37,6 +37,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import org.json.JSONArray
+import org.json.JSONObject
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -448,6 +450,8 @@ class MainActivity : Activity(), IframeHost {
 
     override fun onDestroy() {
         nextAnim?.cancel()
+        CloudSync.onApplied = null
+        CloudSync.detach()
         detachCore()
         scope.cancel()
         try {
@@ -492,6 +496,23 @@ class MainActivity : Activity(), IframeHost {
         PlayHistory.init(applicationContext)
         PlayLog.init(applicationContext)
         Blocked.init(c.settings.sp)
+        CloudSync.onApplied = {
+            runOnUiThread {
+                afterFavsChanged()
+                HomeFeed.clearCache(c.settings.sp)
+            }
+        }
+        CloudSync.attach(c.settings.sp, scope)
+        updateProfileBtn()
+        Profiles.takePendingJoin()?.let { code ->
+            scope.launch {
+                val msg = withContext(Dispatchers.IO) {
+                    try { CloudSync.startWith(code); "✔ Đã vào hồ sơ và đồng bộ" } catch (e: SyncException) { "⚠ " + (e.message ?: "Lỗi đồng bộ") } catch (e: Exception) { "⚠ Lỗi đồng bộ" }
+                }
+                refreshAfterProfile()
+                toast(msg)
+            }
+        }
         attachSurface(c)
         c.controller.attachIframeHost(this)
         cats.clear()
@@ -670,6 +691,10 @@ class MainActivity : Activity(), IframeHost {
         val d = b.create()
         dialogs++
         d.setOnDismissListener { dialogs-- }
+        // Mui ten trong hop thoai cung di thang theo hang / cot (xem spatialMove)
+        d.setOnKeyListener { _, keyCode, ev ->
+            ev.action == KeyEvent.ACTION_DOWN && isDpadKey(keyCode) && spatialMove(d.window?.decorView, d.currentFocus, keyCode)
+        }
         d.show()
         d.listView?.let { lv ->
             lv.selector = box(FOCUS_FILL, 12, maxOf(p(5), 3), RING)
@@ -786,6 +811,7 @@ class MainActivity : Activity(), IframeHost {
     }
 
     private fun buildTopBar(): View {
+        Profiles.init(this)
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.TOP
@@ -837,7 +863,8 @@ class MainActivity : Activity(), IframeHost {
         chip.addView(wifiIcon, lin(p(26), p(26)))
         wifiText = lbl("", 20, TXT)
         chip.addView(wifiText, lin(-2, -2, l = 8))
-        row.addView(chip, lin(-2, p(56), t = 6, r = 20))
+        row.addView(chip, lin(-2, p(56), t = 6, r = 12))
+        row.addView(buildProfileButton(), lin(-2, p(56), t = 6, r = 20))   // nut Profile nam ngay ben phai nut wifi
 
         clock = lbl("", 30, TXT, true)
         clock.gravity = Gravity.CENTER_VERTICAL
@@ -1221,8 +1248,11 @@ class MainActivity : Activity(), IframeHost {
         ffRow.addView(ffBtn("🗂  Backup Center") { openBackupCenter() }, lin(0, p(60), 1f, r = 12))
         ffRow.addView(ffBtn("💾  Sao lưu") { doFavBackup() }, lin(0, p(60), 1f, r = 12))
         ffRow.addView(ffBtn("♻  Khôi phục") { doFavRestore() }, lin(0, p(60), 1f, r = 12))
-        ffRow.addView(ffBtn("🔗  Dán link playlist") { showFavPlaylistLink() }, lin(0, p(60), 1.25f))
         ff.addView(ffRow, lin(-1, -2))
+        val ffRow2 = LinearLayout(this)
+        ffRow2.orientation = LinearLayout.HORIZONTAL
+        ffRow2.addView(ffBtn("🔗  Dán link playlist") { showFavPlaylistLink() }, lin(0, p(60), 1f))
+        ff.addView(ffRow2, lin(-1, -2, t = 10))
         ff.visibility = View.GONE
         favFooter = ff
         gcol.addView(ff, lin(-1, -2, t = 6, b = 6))
@@ -4006,6 +4036,543 @@ class MainActivity : Activity(), IframeHost {
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
     }
 
+    // ---- Dong bo Yeu thich giua cac TV (ma dong bo 8 ky tu, luu tren Supabase) ----
+
+    /** Sau khi Yeu thich trong bo nho bi thay doi (lay ve tu dam may / gop): nap lai + ve lai man hinh. */
+    private fun afterFavsChanged() {
+        val c = core ?: return
+        favs.clear(); favs.addAll(Favs.load(c.settings.sp))
+        favChannels.clear(); favChannels.addAll(FavChannels.load(c.settings.sp))
+        favPls.clear(); favPls.addAll(FavPlaylists.load(c.settings.sp))
+        c.controller.bumpFavVersion()
+        refreshHearts()
+        lastQueueSig = ""
+        refreshQueue()
+        if (favMode) renderFavs(0, true)
+        updateBackupInfo()
+    }
+
+    // ====================================================================== Profile (ho so) + Ma khoi phuc
+    private lateinit var profileBtn: LinearLayout
+
+    private fun profileIcon(idx: Int, sizeDp: Int): TextView {
+        val ic = Profiles.ICONS[idx.coerceIn(0, Profiles.ICONS.size - 1)]
+        val t = TextView(this)
+        t.text = ic.first
+        t.gravity = Gravity.CENTER
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, p(sizeDp) * 0.52f)
+        t.background = ovalBg(ic.second, 0, 0)
+        return t
+    }
+
+    private fun ovalBg(fill: Int, strokePx: Int, strokeColor: Int): GradientDrawable {
+        val g = GradientDrawable()
+        g.shape = GradientDrawable.OVAL
+        g.setColor(fill)
+        if (strokePx > 0) g.setStroke(strokePx, strokeColor)
+        return g
+    }
+
+    /** Nut Profile ben phai nut wifi: bieu tuong + ten (hoac "Tao profile" khi chua co). */
+    private fun updateProfileBtn() {
+        if (!::profileBtn.isInitialized) return
+        profileBtn.removeAllViews()
+        val pf = Profiles.active()
+        val name: TextView
+        if (pf != null) {
+            profileBtn.addView(profileIcon(pf.icon, 40), lin(p(40), p(40)))
+            name = lbl(pf.name, 20, TXT, true, 1)
+        } else {
+            val g = TextView(this)
+            g.text = "👤"
+            g.gravity = Gravity.CENTER
+            g.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, p(40) * 0.52f)
+            g.background = ovalBg(0xFF546E7A.toInt(), 0, 0)
+            profileBtn.addView(g, lin(p(40), p(40)))
+            name = lbl("Tạo profile", 20, TXT, true, 1)
+        }
+        name.maxWidth = p(170)
+        name.ellipsize = TextUtils.TruncateAt.END
+        profileBtn.addView(name, lin(-2, -2, l = 10))
+    }
+
+    private fun buildProfileButton(): View {
+        profileBtn = LinearLayout(this)
+        profileBtn.orientation = LinearLayout.HORIZONTAL
+        profileBtn.gravity = Gravity.CENTER_VERTICAL
+        profileBtn.setPadding(p(8), p(8), p(18), p(8))
+        focusable(profileBtn, box(PANEL, 28, 2, BORDER), box(FOCUS, 28, 3, CYAN))
+        profileBtn.contentDescription = "Profile"
+        profileBtn.setOnClickListener { showProfileMenu() }
+        updateProfileBtn()
+        return profileBtn
+    }
+
+    private fun inputField(hint: String, maxLen: Int): EditText {
+        val et = EditText(this)
+        et.hint = hint
+        et.setHintTextColor(MUTED)
+        et.setTextColor(TXT)
+        et.sz(26)
+        et.setSingleLine(true)
+        et.filters = arrayOf(android.text.InputFilter.LengthFilter(maxLen))
+        et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        et.background = box(PANEL2, 18, 2, BORDER)
+        et.setPadding(p(18), p(10), p(18), p(10))
+        et.setOnFocusChangeListener { _, f -> et.background = if (f) box(PANEL2, 18, maxOf(p(6), 4), RING) else box(PANEL2, 18, 2, BORDER) }
+        return et
+    }
+
+    private fun anchorBelow(d: AlertDialog, anchor: View, widthDp: Int) {
+        try {
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            val w = d.window
+            if (w != null) {
+                val lp = w.attributes
+                lp.gravity = Gravity.TOP or Gravity.START
+                lp.x = (loc[0] + anchor.width - p(widthDp)).coerceAtLeast(0)
+                lp.y = loc[1] + anchor.height + p(8)
+                lp.dimAmount = 0.35f
+                w.attributes = lp
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun refreshAfterProfile() {
+        updateProfileBtn()
+        afterFavsChanged()
+    }
+
+    /** Bam nut Profile: chua co -> popup tao; da co -> xo xuong danh sach profile + nut tao moi + Dang nhap / Ma khoi phuc / Sua. */
+    private fun showProfileMenu() {
+        val list = Profiles.list()
+        val act = Profiles.active()
+        if (list.isEmpty()) { showProfileCreate(null); return }
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(sectionLabel("CHỌN PROFILE"), lin(-1, -2, l = 8, b = 4))
+        var dlg: AlertDialog? = null
+        var focusRow: View? = null
+        fun row(icon: View, label: String, on: Boolean, click: () -> Unit): View {
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(p(14), 0, p(18), 0)
+            focusable(r, if (on) box(0x33FF1744, 22, 2, RED) else box(PANEL2, 22, 2, BORDER), box(FOCUS, 22, 3, CYAN))
+            r.addView(icon, lin(p(40), p(40)))
+            r.addView(lbl(label, 22, TXT, true, 1), lin(0, -2, 1f, l = 14))
+            if (on) r.addView(IconView(this, "check", RED), lin(p(28), p(28)))
+            r.setOnClickListener { click() }
+            return r
+        }
+        fun glyph(g: String): TextView {
+            val t = lbl(g, 26, MUTED, true)
+            t.gravity = Gravity.CENTER
+            return t
+        }
+        val box1 = LinearLayout(this)
+        box1.orientation = LinearLayout.VERTICAL
+        for (pf in list) {
+            val sel = act != null && pf.id == act.id
+            val r = row(profileIcon(pf.icon, 40), pf.name, sel) { dlg?.dismiss(); if (!sel) switchProfile(pf) }
+            box1.addView(r, lin(-1, p(64), t = 8))
+            if (sel) focusRow = r
+        }
+        if (list.size > 6) {
+            val sv = ScrollView(this)
+            sv.addView(box1)
+            body.addView(sv, lin(-1, p(400)))
+        } else body.addView(box1, lin(-1, -2))
+        val add = row(glyph("＋"), "Tạo profile mới", false) { dlg?.dismiss(); showProfileCreate(null) }
+        body.addView(add, lin(-1, p(64), t = 10))
+        body.addView(row(glyph("🔑"), "Đăng nhập hồ sơ khác", false) { dlg?.dismiss(); showLogin() }, lin(-1, p(64), t = 8))
+        body.addView(sectionLabel("PROFILE ĐANG DÙNG"), lin(-1, -2, l = 8, t = 14, b = 2))
+        body.addView(row(glyph("☁"), "Mã khôi phục & đồng bộ", false) { dlg?.dismiss(); showSyncDialog() }, lin(-1, p(64), t = 8))
+        if (CloudSync.code() != null) body.addView(row(glyph("🔒"), "Đổi mật khẩu", false) { dlg?.dismiss(); showChangePass() }, lin(-1, p(64), t = 8))
+        body.addView(row(glyph("✎"), "Sửa tên / biểu tượng / xoá", false) { dlg?.dismiss(); act?.let { showProfileCreate(it) } }, lin(-1, p(64), t = 8))
+        val d = showSheet(body, 520)
+        dlg = d
+        anchorBelow(d, profileBtn, 520)
+        (focusRow ?: add).requestFocus()
+    }
+
+    private fun switchProfile(pf: Profiles.Profile) {
+        val c = core ?: return
+        toast("Đang chuyển sang profile “${pf.name}”…")
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.switchTo(pf.id, c.settings.sp) } }
+            if (ok) recreate() else toast("Không đổi được profile (bộ nhớ TV có thể đã đầy)")
+        }
+    }
+
+    /** Popup tao profile (edit = sua profile dang dung): ten + mat khau + 1 trong 10 bieu tuong. */
+    private fun showProfileCreate(edit: Profiles.Profile?) {
+        val c = core ?: return
+        val cloud = CloudSync.configured
+        var sel = edit?.icon ?: (Profiles.count() % Profiles.ICONS.size)
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl(if (edit != null) "✎  Sửa profile" else "👤  Tạo profile", 32, TXT, true, 1), lin(-1, -2))
+        val hint = if (edit != null) "Đổi tên hoặc biểu tượng. Mật khẩu giữ nguyên."
+        else "Mỗi profile có Yêu thích, Kênh đăng ký, Lịch sử nghe riêng." +
+            (if (cloud) " Tên + mật khẩu dùng để đăng nhập lại ở TV khác (tên không được trùng ai). Mật khẩu chỉ để tránh trùng hồ sơ nên cứ đặt đơn giản." else "") +
+            (if (Profiles.count() == 0) " Dữ liệu đang có trên TV sẽ thuộc về profile đầu tiên này (không mất gì)." else "")
+        body.addView(lbl(hint, 20, MUTED, false, 6), lin(-1, -2, t = 8, b = 8))
+        val etName = inputField("Gõ tên (VD: Ông Ba, Cô Lan, Phòng khách)", 20)
+        etName.setText(edit?.name ?: "")
+        body.addView(etName, lin(-1, p(60)))
+        var etPass: EditText? = null
+        if (cloud && edit == null) {
+            etPass = inputField("Gõ mật khẩu (3–40 ký tự, đơn giản)", 40)
+            body.addView(etPass, lin(-1, p(60), t = 10))
+        }
+        body.addView(lbl("CHỌN BIỂU TƯỢNG", 18, MUTED, true), lin(-1, -2, t = 14, b = 6))
+        val cells = ArrayList<TextView>()
+        fun paint() {
+            for ((i, cell) in cells.withIndex()) {
+                val col = Profiles.ICONS[i].second
+                focusable(cell, ovalBg(col, if (i == sel) p(5) else 0, Color.WHITE), ovalBg(col, p(5), CYAN))
+            }
+        }
+        for (r in 0 until 2) {
+            val line = LinearLayout(this)
+            line.orientation = LinearLayout.HORIZONTAL
+            for (k in 0 until 5) {
+                val i = r * 5 + k
+                val cell = profileIcon(i, 72)
+                cells.add(cell)
+                cell.setOnClickListener { sel = i; paint() }
+                line.addView(cell, lin(p(72), p(72), r = 14))
+            }
+            body.addView(line, lin(-2, -2, t = if (r == 0) 0 else 10))
+        }
+        paint()
+        var dlg: AlertDialog? = null
+        fun gap(v: View) = body.addView(v, lin(-1, p(56), t = 10))
+        fun ok() {
+            val nm = etName.text.toString().trim().replace(Regex("\\s+"), " ")
+            if (nm.isEmpty() || (cloud && !CloudSync.validName(nm))) { toast("Hãy gõ tên profile (chữ hoặc số, tối đa 20 ký tự)"); return }
+            val dup = Profiles.findByName(nm)
+            if (dup != null && dup.id != edit?.id) { toast("Trên TV này đã có profile tên “$nm”"); return }
+            if (edit != null) {
+                val same = SyncCore.nkey(nm) == SyncCore.nkey(edit.name)
+                val code = CloudSync.code()
+                dlg?.dismiss()
+                fun fin() { Profiles.update(edit.id, nm, sel); updateProfileBtn(); CloudSync.touch(); toast("Đã lưu profile “$nm”") }
+                if (same || code == null) { fin(); return }
+                toast("Đang đổi tên…")
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) { try { CloudSync.acctRename(code, nm) to "" } catch (e: SyncException) { false to (e.message ?: "lỗi") } }
+                    if (res.second.isNotEmpty()) toast("⚠ Không đổi được tên: ${res.second}")
+                    else if (!res.first) toast("Tên “$nm” đã có người dùng, hãy chọn tên khác")
+                    else fin()
+                }
+                return
+            }
+            val pass = etPass?.text?.toString() ?: ""
+            dlg?.dismiss()
+            fun created(code: String?) {
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.create(nm, sel, c.settings.sp) } }
+                    if (r == null) { toast("Không tạo được profile (bộ nhớ TV có thể đã đầy)"); return@launch }
+                    if (r.reload) {
+                        if (code != null) Profiles.setPendingJoin(code)
+                        toast("Đã tạo profile “$nm”, đang chuyển sang…")
+                        recreate()
+                    } else {
+                        updateProfileBtn()
+                        toast("Đã tạo profile “$nm”")
+                        if (code != null) syncRun("Đang bật đồng bộ…") {
+                            CloudSync.startWith(code)
+                            runOnUiThread { refreshAfterProfile() }
+                            "✔ Đã bật đồng bộ cho “$nm”"
+                        }
+                    }
+                }
+            }
+            if (!cloud) { created(null); return }
+            toast("Đang tạo hồ sơ…")
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    try { CloudSync.registerAccount(nm, pass) to "" } catch (e: SyncException) { null to (e.message ?: "lỗi") } catch (e: Exception) { null to "lỗi mạng" }
+                }
+                when {
+                    res.second.isNotEmpty() -> toast("⚠ Không tạo được hồ sơ: ${res.second}")
+                    res.first == null -> toast("Tên “$nm” đã có người dùng. Hãy chọn tên khác, hoặc bấm Đăng nhập nếu đó là hồ sơ của bạn")
+                    else -> created(res.first)
+                }
+            }
+        }
+        val okBtn = sheetBtn(if (edit != null) "Lưu" else "Tạo profile", true) { ok() }
+        gap(okBtn)
+        if (edit == null) {
+            gap(sheetBtn("🔑  Đăng nhập (đã có hồ sơ)", false) { dlg?.dismiss(); showLogin() })
+            if (Profiles.count() == 0) gap(sheetBtn("Nhập mã khôi phục", false) { dlg?.dismiss(); showRecoveryJoin() })
+        } else {
+            gap(sheetBtn("Xoá profile này", false) {
+                dlg?.dismiss()
+                confirmDanger(
+                    "XOÁ PROFILE NÀY?", edit.name,
+                    "Yêu thích, Kênh đăng ký, Lịch sử của profile này sẽ bị xoá khỏi TV này. Hồ sơ trên đám mây vẫn còn, đăng nhập lại bất cứ lúc nào để lấy về.", "XOÁ PROFILE"
+                ) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.remove(edit.id, c.settings.sp) } }
+                        toast("Đã xoá profile")
+                        recreate()
+                    }
+                }
+            })
+        }
+        gap(sheetBtn("Hủy", false) { dlg?.dismiss() })
+        dlg = showSheet(body, 820)
+        etName.post { etName.requestFocus() }
+    }
+
+    /** Vao hop ho so (tu dang nhap / ma khoi phuc): da co tren TV nay thi chuyen sang, chua co thi tao profile cung ten roi dong bo. */
+    private fun enterAccount(name: String, code: String, icon: Int) {
+        val c = core ?: return
+        val ex = Profiles.findByName(name)
+        val act = Profiles.active()
+        scope.launch {
+            if (ex != null) {
+                if (act != null && act.id == ex.id) {
+                    syncRun("Đang đồng bộ…") {
+                        CloudSync.startWith(code)
+                        runOnUiThread { refreshAfterProfile() }
+                        "✔ Đã vào hồ sơ “${ex.name}” và đồng bộ"
+                    }
+                    return@launch
+                }
+                val ok = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.switchTo(ex.id, c.settings.sp) } }
+                if (ok) { Profiles.setPendingJoin(code); toast("Đang chuyển sang hồ sơ “${ex.name}”…"); recreate() }
+                else toast("Không đổi được profile (bộ nhớ TV có thể đã đầy)")
+                return@launch
+            }
+            val r = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.create(name, icon, c.settings.sp) } }
+            if (r == null) { toast("Không tạo được profile (bộ nhớ TV có thể đã đầy)"); return@launch }
+            if (r.reload) { Profiles.setPendingJoin(code); toast("Đã tạo profile “$name”, đang chuyển sang…"); recreate(); return@launch }
+            updateProfileBtn()
+            syncRun("Đã tạo profile “$name”, đang đồng bộ…") {
+                CloudSync.startWith(code)
+                runOnUiThread { refreshAfterProfile() }
+                "✔ Đã vào hồ sơ “$name” và đồng bộ"
+            }
+        }
+    }
+
+    /** Dang nhap bang ten + mat khau (TV cu hay TV moi deu duoc): vao dung ho so cua tai khoan do. */
+    private fun showLogin() {
+        if (!CloudSync.configured) { toast("Chưa cấu hình Supabase: điền URL và ANON KEY trong SyncConfig.kt rồi build lại app"); return }
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("🔑  Đăng nhập hồ sơ", 32, TXT, true, 1), lin(-1, -2))
+        body.addView(lbl("Gõ tên và mật khẩu đã đặt khi tạo profile (ở TV này hoặc TV khác). Có mã khôi phục thì không cần tên và mật khẩu: dùng “Nhập mã khôi phục”.", 20, MUTED, false, 6), lin(-1, -2, t = 8, b = 8))
+        val etName = inputField("Tên profile", 20)
+        val etPass = inputField("Mật khẩu", 40)
+        body.addView(etName, lin(-1, p(60)))
+        body.addView(etPass, lin(-1, p(60), t = 10))
+        var dlg: AlertDialog? = null
+        body.addView(sheetBtn("Đăng nhập", true) {
+            val nm = etName.text.toString().trim()
+            val pw = etPass.text.toString()
+            if (!CloudSync.validName(nm) || pw.isEmpty()) { toast("Hãy gõ cả tên và mật khẩu"); return@sheetBtn }
+            dlg?.dismiss()
+            toast("Đang đăng nhập…")
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    try {
+                        val acc = CloudSync.acctLogin(nm, pw)
+                        val icon = if (acc != null) CloudSync.peek(acc.second)?.icon ?: 0 else 0
+                        Triple(acc, icon, "")
+                    } catch (e: SyncException) { Triple(null, 0, e.message ?: "lỗi") } catch (e: Exception) { Triple(null, 0, "lỗi mạng") }
+                }
+                val acc = res.first
+                when {
+                    res.third.isNotEmpty() -> toast("⚠ Không đăng nhập được: ${res.third}")
+                    acc == null -> toast("Sai tên hoặc mật khẩu, thử lại")
+                    else -> enterAccount(acc.first, acc.second, res.second)
+                }
+            }
+        }, lin(-1, p(56), t = 14))
+        body.addView(sheetBtn("Hủy", false) { dlg?.dismiss() }, lin(-1, p(56), t = 10))
+        dlg = showSheet(body, 780)
+        etName.post { etName.requestFocus() }
+    }
+
+    /** Nhap ma khoi phuc tu TV khac: TU DONG vao ho so cua ma do (khong can ten + mat khau). */
+    private fun showRecoveryJoin() {
+        if (!CloudSync.configured) { toast("Chưa cấu hình Supabase: điền URL và ANON KEY trong SyncConfig.kt rồi build lại app"); return }
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("🔑  Nhập mã khôi phục", 32, TXT, true, 1), lin(-1, -2))
+        body.addView(lbl("Gõ mã khôi phục đang hiện trên TV khác (không cần dấu gạch, chữ hoa/thường đều được). Mã đúng là tự vào hồ sơ đó, không cần tên và mật khẩu.", 20, MUTED, false, 6), lin(-1, -2, t = 8, b = 8))
+        val et = inputField("VD: ABCD-EFGH", 24)
+        et.inputType = et.inputType or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        body.addView(et, lin(-1, p(60)))
+        var dlg: AlertDialog? = null
+        body.addView(sheetBtn("Vào hồ sơ", true) {
+            val cc = CloudSync.cleanCode(et.text.toString())
+            if (cc == null) { toast("Mã gồm 6–20 ký tự chữ hoặc số, kiểm tra lại"); return@sheetBtn }
+            dlg?.dismiss()
+            toast("Đang kiểm tra mã…")
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    try { CloudSync.peek(cc) to "" } catch (e: SyncException) { null to (e.message ?: "lỗi") } catch (e: Exception) { null to "lỗi mạng" }
+                }
+                when {
+                    res.second.isNotEmpty() -> toast("⚠ Không kiểm tra được mã: ${res.second}")
+                    res.first == null -> toast("Mã này không tồn tại, kiểm tra lại")
+                    else -> enterAccount(res.first!!.name.ifEmpty { "Profile ${Profiles.count() + 1}" }, cc, res.first!!.icon)
+                }
+            }
+        }, lin(-1, p(56), t = 14))
+        body.addView(sheetBtn("Hủy", false) { dlg?.dismiss() }, lin(-1, p(56), t = 10))
+        dlg = showSheet(body, 780)
+        et.post { et.requestFocus() }
+    }
+
+    /** Doi mat khau cua ho so dang dung (TV da dang nhap). */
+    private fun showChangePass() {
+        val code = CloudSync.code() ?: return
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("🔒  Đổi mật khẩu", 32, TXT, true, 1), lin(-1, -2))
+        body.addView(lbl("Gõ mật khẩu mới (3–40 ký tự, đơn giản). Từ nay đăng nhập ở TV khác bằng mật khẩu mới.", 20, MUTED, false, 4), lin(-1, -2, t = 8, b = 8))
+        val et = inputField("Mật khẩu mới", 40)
+        body.addView(et, lin(-1, p(60)))
+        var dlg: AlertDialog? = null
+        body.addView(sheetBtn("Đổi mật khẩu", true) {
+            val pw = et.text.toString()
+            if (pw.length < 3) { toast("Mật khẩu cần ít nhất 3 ký tự"); return@sheetBtn }
+            dlg?.dismiss()
+            syncRun("Đang đổi mật khẩu…") { if (CloudSync.acctSetPass(code, pw)) "✔ Đã đổi mật khẩu" else "⚠ Không đổi được mật khẩu" }
+        }, lin(-1, p(56), t = 14))
+        body.addView(sheetBtn("Hủy", false) { dlg?.dismiss() }, lin(-1, p(56), t = 10))
+        dlg = showSheet(body, 780)
+        et.post { et.requestFocus() }
+    }
+
+    /** Bat dong bo cho profile chua co ho so tren may chu: dat mat khau -> tao ho so + ma khoi phuc. */
+    private fun showEnableCloud(pf: Profiles.Profile) {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("☁  Đặt mật khẩu cho “${pf.name}”", 30, TXT, true, 2), lin(-1, -2))
+        body.addView(lbl("Mật khẩu đơn giản 3–40 ký tự, dùng khi đăng nhập hồ sơ này ở TV khác.", 20, MUTED, false, 4), lin(-1, -2, t = 8, b = 8))
+        val et = inputField("Gõ mật khẩu", 40)
+        body.addView(et, lin(-1, p(60)))
+        var dlg: AlertDialog? = null
+        body.addView(sheetBtn("Bật đồng bộ", true) {
+            val pw = et.text.toString()
+            dlg?.dismiss()
+            syncRun("Đang bật đồng bộ…") {
+                val code = CloudSync.registerAccount(pf.name, pw)
+                if (code == null) "⚠ Tên “${pf.name}” đã có người dùng. Hãy đổi tên profile (Sửa) hoặc Đăng nhập nếu đó là hồ sơ của bạn"
+                else {
+                    CloudSync.startWith(code)
+                    runOnUiThread { refreshAfterProfile() }
+                    "✔ Đã bật đồng bộ. Mã khôi phục: ${CloudSync.pretty(code)}"
+                }
+            }
+        }, lin(-1, p(56), t = 14))
+        body.addView(sheetBtn("Hủy", false) { dlg?.dismiss() }, lin(-1, p(56), t = 10))
+        dlg = showSheet(body, 780)
+        et.post { et.requestFocus() }
+    }
+
+    /** Chay [work] o luong nen; loi mang/may chu -> toast. */
+    private fun syncRun(busy: String, work: () -> String) {
+        toast(busy)
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                try { work() } catch (e: SyncException) { "⚠ " + (e.message ?: "Lỗi đồng bộ") } catch (e: Exception) { "⚠ Lỗi đồng bộ" }
+            }
+            toast(msg)
+        }
+    }
+
+    private fun syncSummary(): String = core?.let { CloudSync.summary(it.settings.sp) } ?: ""
+
+    /** Ma khoi phuc + dong bo cua profile dang dung. */
+    private fun showSyncDialog() {
+        val c = core ?: return
+        val sp = c.settings.sp
+        val pf = Profiles.active()
+        if (pf == null) { showProfileCreate(null); return }
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("☁  Mã khôi phục · ${pf.name}", 30, TXT, true, 2), lin(-1, -2))
+        var dlg: AlertDialog? = null
+        fun gap(v: View) = body.addView(v, lin(-1, p(56), t = 10))
+        fun btn(text: String, red: Boolean = false, act: () -> Unit) = gap(sheetBtn(text, red) { act() })
+        val cancel = sheetBtn("Đóng", false) { dlg?.dismiss() }
+        if (!CloudSync.configured) {
+            body.addView(
+                lbl("Chưa cấu hình Supabase. Điền SUPABASE URL và ANON KEY trong file SyncConfig.kt (và chạy supabase_sync.sql trên Supabase) rồi build lại app.", 21, MUTED, false, 6),
+                lin(-1, -2, t = 10, b = 6)
+            )
+            gap(cancel)
+            dlg = showSheet(body, 760)
+            cancel.post { cancel.requestFocus() }
+            return
+        }
+        val code = CloudSync.code()
+        var first: View? = null
+        if (code == null) {
+            body.addView(
+                lbl("Profile này chưa bật đồng bộ. Đặt mật khẩu để bật: dữ liệu được lưu trên đám mây và đăng nhập lại được ở TV khác.", 21, MUTED, false, 6),
+                lin(-1, -2, t = 8, b = 6)
+            )
+            val en = sheetBtn("🔒  Đặt mật khẩu & bật đồng bộ", true) { dlg?.dismiss(); showEnableCloud(pf) }
+            gap(en); first = en
+            btn("🔑  Nhập mã khôi phục từ TV khác") { dlg?.dismiss(); showRecoveryJoin() }
+        } else {
+            body.addView(lbl("Mã khôi phục của hồ sơ này (nhập ở TV khác là tự vào, không cần tên và mật khẩu):", 20, MUTED, false, 3), lin(-1, -2, t = 8))
+            body.addView(lbl(CloudSync.pretty(code), if (code.length > 12) 36 else 54, CYAN, true, 1), lin(-1, -2, t = 2, b = 6))
+            if (CloudSync.lastError.isNotEmpty()) body.addView(lbl("⚠ Lần đồng bộ gần nhất lỗi: ${CloudSync.lastError}", 20, MUTED, false, 3), lin(-1, -2, b = 4))
+            val merge = sheetBtn("🔄  Đồng bộ ngay (gộp 2 chiều, không mất gì)", true) {
+                dlg?.dismiss()
+                syncRun("Đang đồng bộ…") {
+                    CloudSync.syncNow()
+                    runOnUiThread { afterFavsChanged() }
+                    "☁ Đã đồng bộ: ${syncSummary()}"
+                }
+            }
+            gap(merge); first = merge
+            btn("⬆  Đẩy lên (TV này ghi đè đám mây)") {
+                dlg?.dismiss()
+                syncRun("Đang đẩy lên…") {
+                    CloudSync.forcePush()
+                    "☁ Đã đẩy lên: ${syncSummary()}"
+                }
+            }
+            btn("⬇  Lấy về (đám mây ghi đè TV này)") {
+                dlg?.dismiss()
+                confirmDanger(
+                    "LẤY DỮ LIỆU TỪ ĐÁM MÂY?", "Mã ${CloudSync.pretty(code)}",
+                    "Yêu thích, kênh đăng ký, danh sách phát và lịch sử của profile này trên TV này sẽ bị thay bằng bản trên đám mây. App tự Sao lưu Yêu thích hiện tại trước, có thể Khôi phục trong Backup Center.", "LẤY VỀ"
+                ) {
+                    syncRun("Đang lấy về…") {
+                        FavBackup.create(this@MainActivity, sp)
+                        CloudSync.forcePull()
+                        runOnUiThread { afterFavsChanged() }
+                        "☁ Đã lấy về: ${syncSummary()}"
+                    }
+                }
+            }
+            btn("🔑  Nhập mã khôi phục khác") { dlg?.dismiss(); showRecoveryJoin() }
+            btn("🚪  Tắt đồng bộ trên TV này") {
+                dlg?.dismiss()
+                CloudSync.leave()
+                toast("Đã tắt đồng bộ (hồ sơ trên đám mây vẫn còn)")
+            }
+        }
+        gap(cancel)
+        dlg = showSheet(body, 760)
+        (first ?: cancel).post { (first ?: cancel).requestFocus() }
+    }
+
     /**
      * Nut "Dán link playlist" o trang Yêu thích. Link playlist rất dài, gõ bằng phím TV rất lâu, nên có 3 đường:
      *  1) Dán từ clipboard (tự điền nếu trong clipboard của TV đã có link) / app "Google TV" trên điện thoại gõ hộ.
@@ -5788,9 +6355,68 @@ class MainActivity : Activity(), IframeHost {
             if (fullscreen) {
                 exitFullscreen()
                 if (!isMediaKey(e.keyCode)) return true
+            } else if (isDpadKey(e.keyCode) && dialogs == 0 && spatialMove(window?.decorView, currentFocus, e.keyCode)) {
+                return true
             }
         }
         return super.dispatchKeyEvent(e)
+    }
+
+    private fun isDpadKey(k: Int) = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN ||
+        k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT
+
+    private fun screenRect(v: View): android.graphics.Rect {
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return android.graphics.Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+    }
+
+    /**
+     * Di chuyen con tro "di thang": Trai/Phai chi nhay toi nut CUNG HANG, Len/Xuong toi nut CUNG COT, ke ca khi o giua
+     * la khoang trong (Android mac dinh co luc nhay cheo sang nut lech hang). Chon nut cung hang/cot GAN NHAT; khong co nut
+     * nao thang hang thi tra false de Android tu chon nhu cu. Tra true neu da chuyen con tro.
+     */
+    private fun spatialMove(rootV: View?, f: View?, keyCode: Int): Boolean {
+        if (rootV == null || f == null) return false
+        val horiz = keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (f is EditText || (horiz && f is SliderView) || f.parent is android.widget.AdapterView<*>) return false
+        val fr = screenRect(f)
+        val list = ArrayList<View>()
+        rootV.addFocusables(list, View.FOCUS_DOWN)
+        var best: View? = null
+        var bestGap = Int.MAX_VALUE
+        var bestOv = -1
+        for (v in list) {
+            if (v === f || !v.isShown || !v.isEnabled || v.width <= 0 || v.height <= 0) continue
+            val r = screenRect(v)
+            val gap: Int
+            val ov: Int
+            val minExt: Int
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (r.left < fr.right - 2) continue; gap = r.left - fr.right }
+                KeyEvent.KEYCODE_DPAD_LEFT -> { if (r.right > fr.left + 2) continue; gap = fr.left - r.right }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { if (r.top < fr.bottom - 2) continue; gap = r.top - fr.bottom }
+                else -> { if (r.bottom > fr.top + 2) continue; gap = fr.top - r.bottom }
+            }
+            if (horiz) {
+                ov = minOf(fr.bottom, r.bottom) - maxOf(fr.top, r.top)
+                minExt = minOf(fr.height(), r.height())
+            } else {
+                ov = minOf(fr.right, r.right) - maxOf(fr.left, r.left)
+                minExt = minOf(fr.width(), r.width())
+            }
+            if (ov < minExt * 0.4f) continue // khong thang hang / thang cot
+            if (gap < bestGap || (gap == bestGap && ov > bestOv)) { best = v; bestGap = gap; bestOv = ov }
+        }
+        val target = best ?: return false
+        val dirConst = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+            else -> View.FOCUS_DOWN
+        }
+        if (target === f.focusSearch(dirConst)) return false // Android da chon dung nut do roi
+        return target.requestFocus()
     }
 
     // ================================================================== CHE DO: MUSIC, KARAOKE | YOUTUBE
