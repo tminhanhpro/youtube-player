@@ -536,6 +536,8 @@ class MainActivity : Activity(), IframeHost {
                 // Remote vua doi Yeu thich: nap lai tu bo nho TV
                 favs.clear()
                 favs.addAll(Favs.load(c.settings.sp))
+                favPls.clear()
+                favPls.addAll(FavPlaylists.load(c.settings.sp))
                 if (favMode) {
                     renderFavs(curFavIdx())
                 } else refreshHearts()
@@ -1217,8 +1219,9 @@ class MainActivity : Activity(), IframeHost {
             return b
         }
         ffRow.addView(ffBtn("🗂  Backup Center") { openBackupCenter() }, lin(0, p(60), 1f, r = 12))
-        ffRow.addView(ffBtn("💾  Backup") { doFavBackup() }, lin(0, p(60), 1f, r = 12))
-        ffRow.addView(ffBtn("♻  Khôi phục") { doFavRestore() }, lin(0, p(60), 1f))
+        ffRow.addView(ffBtn("💾  Sao lưu") { doFavBackup() }, lin(0, p(60), 1f, r = 12))
+        ffRow.addView(ffBtn("♻  Khôi phục") { doFavRestore() }, lin(0, p(60), 1f, r = 12))
+        ffRow.addView(ffBtn("🔗  Dán link playlist") { showFavPlaylistLink() }, lin(0, p(60), 1.25f))
         ff.addView(ffRow, lin(-1, -2))
         ff.visibility = View.GONE
         favFooter = ff
@@ -2563,7 +2566,7 @@ class MainActivity : Activity(), IframeHost {
     private fun restoreWithConfirm(b: FavBackupInfo, beforeRestore: () -> Unit) {
         confirmDanger(
             "KHÔI PHỤC YÊU THÍCH?", "Backup lúc ${fmtBackupDate(b)}",
-            "Cả 3 tab sẽ trở về đúng như lúc backup (${fmtBackupCounts(b)}). Nội dung Yêu thích hiện tại sẽ bị thay thế.\nCần giữ bản hiện tại? Bấm GIỮ LẠI rồi “Backup” trước.",
+            "Cả 3 tab sẽ trở về đúng như lúc backup (${fmtBackupCounts(b)}). Nội dung Yêu thích hiện tại sẽ bị thay thế.\nCần giữ bản hiện tại? Bấm GIỮ LẠI rồi “Sao lưu” trước.",
             "KHÔI PHỤC"
         ) {
             beforeRestore()
@@ -2596,7 +2599,7 @@ class MainActivity : Activity(), IframeHost {
         body.addView(lbl("🗂  Backup Center", 34, TXT, true, 1), lin(-1, -2))
         body.addView(
             lbl(
-                (if (list.isEmpty()) "Chưa có bản backup nào. Bấm “Backup” ở trang Yêu thích để tạo." else "${list.size} bản backup · mới nhất ở trên") +
+                (if (list.isEmpty()) "Chưa có bản backup nào. Bấm “Sao lưu” ở trang Yêu thích để tạo." else "${list.size} bản backup · mới nhất ở trên") +
                     "\n" + (if (BackupMirror.canWrite(this)) "Mỗi bản còn được sao ra Tải xuống/YoutubePlayer-Backup, còn nguyên khi gỡ app."
                     else "Chưa có quyền lưu trữ nên chưa sao ra Tải xuống."),
                 20, MUTED, false, 3
@@ -4001,6 +4004,84 @@ class MainActivity : Activity(), IframeHost {
                 .setNegativeButton("Hủy", null)
         )
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+    }
+
+    /**
+     * Nut "Dán link playlist" o trang Yêu thích. Link playlist rất dài, gõ bằng phím TV rất lâu, nên có 3 đường:
+     *  1) Dán từ clipboard (tự điền nếu trong clipboard của TV đã có link) / app "Google TV" trên điện thoại gõ hộ.
+     *  2) QR ngay trong hộp thoại: điện thoại quét -> remote mở sẵn ô dán link (go=favpl) -> TV tự nhận.
+     *  3) Chỉ cần mã sau "list=" (hoặc cả link, app tự tách mã).
+     */
+    private fun showFavPlaylistLink() {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("🔗  Thêm danh sách phát vào Yêu thích", 30, TXT, true, 2), lin(-1, -2))
+        // Quét QR bằng điện thoại -> remote mở sẵn ô dán link playlist (không phải gõ gì trên TV)
+        val c0 = core
+        val ip0 = c0?.ip?.value
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        if (c0 != null && ip0 != null) {
+            val img = ImageView(this)
+            img.setImageBitmap(makeQr("http://$ip0:${c0.port}/?token=${c0.settings.token}&go=favpl", 420))
+            top.addView(img, lin(p(200), p(200), r = 20))
+        }
+        top.addView(
+            lbl(
+                if (ip0 != null) "CÁCH NHANH NHẤT, KHÔNG PHẢI GÕ:\n1. Quét mã QR bằng camera điện thoại\n2. Dán link playlist vào ô vừa mở\n3. Bấm Thêm — TV tự nhận"
+                else "TV chưa có Wi-Fi nên chưa dùng được điện thoại. Hãy kết nối Wi-Fi, hoặc dán link vào ô bên dưới.",
+                22, TXT, false, 6
+            ),
+            lin(0, -2, 1f)
+        )
+        body.addView(top, lin(-1, -2, t = 10, b = 14))
+        body.addView(lbl("Hoặc dán / gõ ở đây (link hay mã PL… đều được):", 18, MUTED, false, 1), lin(-1, -2, b = 6))
+        val et = EditText(this)
+        et.hint = "Dán link hoặc mã playlist (PL…)"
+        et.setHintTextColor(MUTED)
+        et.setTextColor(TXT)
+        et.sz(22)
+        et.setSingleLine(true)
+        et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        et.background = box(PANEL2, 18, 2, BORDER)
+        et.setPadding(p(18), p(10), p(18), p(10))
+        et.setOnFocusChangeListener { _, f -> et.background = if (f) box(PANEL2, 18, maxOf(p(6), 4), RING) else box(PANEL2, 18, 2, BORDER) }
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val t = cm.primaryClip?.getItemAt(0)?.text?.toString()
+            if (!t.isNullOrBlank() && PlaylistLink.parse(t) != null) et.setText(t)
+        } catch (e: Exception) {
+        }
+        body.addView(et, lin(-1, p(60)))
+        var dlg: AlertDialog? = null
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        val ok = sheetBtn("Thêm", true) {
+            val q = et.text.toString().trim()
+            if (PlaylistLink.parse(q) == null) toast("Chưa đúng link/mã danh sách phát YouTube")
+            else { dlg?.dismiss(); addFavPlaylistFromLink(q) }
+        }
+        val cancel = sheetBtn("Hủy", false) { dlg?.dismiss() }
+        row.addView(ok, lin(0, p(56), 1f, r = 10))
+        row.addView(cancel, lin(0, p(56), 1f))
+        body.addView(row, lin(-1, -2, t = 14))
+        dlg = showSheet(body, 760)
+        // Focus vào "Hủy" để không tự bật bàn phím TV khi chưa cần
+        cancel.post { cancel.requestFocus() }
+    }
+
+    /** Tách mã playlist từ link/mã, lấy tên + ảnh rồi thêm vào Yêu thích > Danh Sách Phát. */
+    private fun addFavPlaylistFromLink(raw: String) {
+        val id = PlaylistLink.parse(raw) ?: run { toast("Link danh sách phát không hợp lệ"); return }
+        if (isFavPlaylist(id)) { toast("Danh sách phát này đã có trong Yêu thích"); return }
+        toast("Đang lấy thông tin danh sách phát…")
+        scope.launch {
+            val meta = withContext(Dispatchers.IO) { SearchService.playlistMeta(id) }
+            if (isFavPlaylist(id)) return@launch
+            addFavPlaylist(meta ?: SearchHit(id, "", "", 0, "playlist"))
+            if (favMode) { favTab = 0; renderFavs(0, true) }
+        }
     }
 
     private fun addFromLink(raw: String) {

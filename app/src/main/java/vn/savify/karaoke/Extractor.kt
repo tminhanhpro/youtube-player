@@ -519,6 +519,21 @@ object SearchService {
         return out
     }
 
+    /** Ten / anh / so bai cua mot playlist (khi dan link vao Yeu thich). Loi mang -> null. */
+    fun playlistMeta(id: String): SearchHit? {
+        if (!PL_ID.matches(id)) return null
+        return try {
+            val ex = ServiceList.YouTube.getPlaylistExtractor("https://www.youtube.com/playlist?list=$id")
+            ex.fetchPage()
+            val name = try { ex.name ?: "" } catch (e: Throwable) { "" }
+            val th = try { ex.thumbnails.firstOrNull()?.url ?: "" } catch (e: Throwable) { "" }
+            val cnt = try { ex.streamCount.toInt().coerceAtLeast(0) } catch (e: Throwable) { 0 }
+            SearchHit(id, name, "", 0, "playlist", th, cnt)
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     /** Lay toi da [max] video cua mot playlist (de them ca danh sach vao hang doi). */
     fun playlistVideos(id: String, max: Int): List<SearchHit> {
         val out = ArrayList<SearchHit>()

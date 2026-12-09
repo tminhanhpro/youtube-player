@@ -31,7 +31,7 @@
       donate_text: 'Enjoying the app? Buy me a coffee ☕ Thank you so much! 💙',
       listening: 'Listening…', search_failed: 'Search failed. Try again.',
       link_found: 'YouTube link detected', add_end: 'Add to queue', add_next: 'Play next', link_loading: 'Reading the link…',
-      tab_favs: '♥ FAVORITES', fav: 'Favorite', fav_on: 'Saved', fav_add: 'Add to favorites', unfav: 'Remove from favorites',
+      favpl_btn: '☰ Add playlist to favorites', favpl_title: 'Add playlist to favorites', favpl_ph: 'Paste YouTube playlist link', favpl_ok: 'Added to TV favorites: ', favpl_dup: 'This playlist is already in favorites', favpl_bad: 'Paste a valid YouTube playlist link', tab_favs: '♥ FAVORITES', fav: 'Favorite', fav_on: 'Saved', fav_add: 'Add to favorites', unfav: 'Remove from favorites',
       fav_added: 'Saved to favorites', fav_removed: 'Removed from favorites', undo: 'Undo',
       fav_empty: 'No favorite songs yet. Tap “♡ Favorite” on a song to keep it here (saved on the TV, shared by all phones).',
       react_title: 'Reactions', react_hint: 'Tap to send to the TV screen', react_fail: 'Could not send. Check the connection.',
@@ -67,7 +67,7 @@
       donate_text: 'Thấy app vui thì mời mình ly cà phê nhé ☕ Cảm ơn bạn nhiều lắm! 💙',
       listening: 'Đang nghe…', search_failed: 'Tìm kiếm lỗi. Thử lại nhé.',
       link_found: 'Đã nhận link YouTube', add_end: 'Thêm vào danh sách', add_next: 'Phát tiếp theo', link_loading: 'Đang đọc link…',
-      tab_favs: '♥ YÊU THÍCH', fav: 'Yêu thích', fav_on: 'Đã thích', fav_add: 'Thêm vào yêu thích', unfav: 'Bỏ yêu thích',
+      favpl_btn: '☰ Thêm playlist vào Yêu thích', favpl_title: 'Thêm playlist vào Yêu thích', favpl_ph: 'Dán link danh sách phát YouTube', favpl_ok: 'Đã thêm vào Yêu thích trên TV: ', favpl_dup: 'Danh sách phát này đã có trong Yêu thích', favpl_bad: 'Hãy dán link danh sách phát YouTube hợp lệ', tab_favs: '♥ YÊU THÍCH', fav: 'Yêu thích', fav_on: 'Đã thích', fav_add: 'Thêm vào yêu thích', unfav: 'Bỏ yêu thích',
       fav_added: 'Đã thêm vào yêu thích', fav_removed: 'Đã bỏ khỏi yêu thích', undo: 'Hoàn tác',
       fav_empty: 'Chưa có bài yêu thích. Bấm “♡ Yêu thích” ở bài hát để lưu lại đây (lưu trên TV, dùng chung cho mọi điện thoại).',
       react_title: 'Bộ sưu tập', react_hint: 'Bấm để gửi hiệu ứng lên màn hình TV', react_fail: 'Gửi không được. Kiểm tra kết nối nhé.',
@@ -945,6 +945,16 @@
   }
 
   // ------------------------------------------------------------ tabs / sheets
+  // Hop "Dan link": che do 'queue' (them bai vao hang doi) hoac 'favpl' (them playlist vao Yeu thich tren TV)
+  var addMode = 'queue';
+  function setAddMode(m) {
+    addMode = m;
+    var fp = m === 'favpl';
+    $('a-title').textContent = t(fp ? 'favpl_title' : 'paste_title');
+    $('a-url').placeholder = t(fp ? 'favpl_ph' : 'paste_ph');
+    $('a-name').hidden = fp;
+  }
+
   function showTab(name) {
     ['search', 'queue', 'favs'].forEach(function (n) {
       $('view-' + n).hidden = (n !== name);
@@ -1110,7 +1120,8 @@
     $('d-cats').textContent = t('cats_btn');
     renderFilterChips(); updateFilterUi();
     $('y-close').textContent = t('close');
-    $('a-title').textContent = t('paste_title');
+    $('b-favpl').textContent = t('favpl_btn');
+    if (addMode === 'favpl') setAddMode('favpl'); else $('a-title').textContent = t('paste_title');
     $('a-url').placeholder = t('paste_ph');
     $('a-name').placeholder = t('title_opt');
     $('a-ok').textContent = t('add');
@@ -1329,10 +1340,22 @@
     $('b-react').addEventListener('click', function () { openSheet('sheet-react'); });
     $('r-close').addEventListener('click', closeAll);
     $('r-msgform').addEventListener('submit', function (e) { e.preventDefault(); sendMsg($('r-msg').value); });
-    $('b-add').addEventListener('click', function () { $('a-url').value = ''; $('a-name').value = ''; openSheet('sheet-add'); setTimeout(function () { $('a-url').focus(); }, 50); });
+    $('b-add').addEventListener('click', function () { setAddMode('queue'); $('a-url').value = ''; $('a-name').value = ''; openSheet('sheet-add'); setTimeout(function () { $('a-url').focus(); }, 50); });
+    $('b-favpl').addEventListener('click', function () { setAddMode('favpl'); $('a-url').value = ''; $('a-name').value = ''; openSheet('sheet-add'); setTimeout(function () { $('a-url').focus(); }, 50); });
 
     $('a-ok').addEventListener('click', function () {
       var url = $('a-url').value.trim(); var name = $('a-name').value.trim();
+      if (addMode === 'favpl') {
+        if (!url) { toast(t('favpl_bad')); return; }
+        api('POST', '/api/favpl/add', { url: url }).then(function (r) {
+          closeAll(); toast(t('favpl_ok') + (r.title || ''), null, null, 'ok');
+        }).catch(function (e) {
+          if (e.code === 'DUPLICATE') toast(t('favpl_dup'));
+          else if (e.code === 'INVALID_URL') toast(t('favpl_bad'));
+          else toast(errText(e));
+        });
+        return;
+      }
       if (!url) { toast(t('invalid_url')); return; }
       var body = { url: url, position: 'end', addedBy: device };
       if (name) body.title = name;
@@ -1351,6 +1374,7 @@
       });
     });
 
+    try { if (/[?&]go=favpl\b/.test(location.search)) { showTab('favs'); setAddMode('favpl'); $('a-url').value = ''; openSheet('sheet-add'); setTimeout(function () { $('a-url').focus(); }, 300); } } catch (e) {}
     setupScroll(); setupMoreFallback();
     poll();
   }

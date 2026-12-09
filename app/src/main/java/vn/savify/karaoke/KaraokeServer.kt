@@ -440,6 +440,22 @@ class KaraokeServer(
                 return favsReply()
             }
 
+            // Dan link playlist tu dien thoai -> them vao Yeu thich tren TV (do phai go link dai bang phim TV)
+            method == Method.POST && p0 == "favpl" && p1 == "add" -> {
+                val b = body(s)
+                val id = PlaylistLink.parse(b.optString("url", ""))
+                    ?: throw ApiError(400, "INVALID_URL", "Paste a valid YouTube playlist link")
+                val meta = SearchService.playlistMeta(id)
+                val hit = meta ?: SearchHit(id, "", "", 0, "playlist")
+                val added = ctl.onMain {
+                    val ok = FavPlaylists.addYoutube(settings.sp, hit)
+                    if (ok) ctl.noteFavsChangedByRemote()
+                    ok
+                }
+                if (!added) throw ApiError(409, "DUPLICATE", "Playlist already in favorites")
+                return json(JSONObject().put("ok", true).put("title", hit.title.ifBlank { "Danh sách phát" }).put("count", hit.count))
+            }
+
             method == Method.POST && p0 == "karaoke" -> {
                 val b = body(s)
                 ctl.setKaraoke(b.optBoolean("on", false))

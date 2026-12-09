@@ -101,6 +101,16 @@ object FavPlaylists {
         return out
     }
 
+    /** Them playlist YouTube vao dau danh sach yeu thich. Tra ve false neu da co. */
+    fun addYoutube(sp: SharedPreferences, h: SearchHit): Boolean {
+        val list = load(sp)
+        if (list.any { it.plId == h.videoId }) return false
+        val now = System.currentTimeMillis()
+        list.add(0, FavPlaylist(now.toString(), h.title.ifBlank { "Danh sách phát" }, h.videoId, h.count, h.thumb, now, emptyList()))
+        save(sp, list)
+        return true
+    }
+
     fun save(sp: SharedPreferences, list: List<FavPlaylist>) {
         val arr = JSONArray()
         list.take(MAX).forEach { f ->
