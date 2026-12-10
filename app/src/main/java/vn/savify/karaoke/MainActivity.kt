@@ -391,6 +391,8 @@ class MainActivity : Activity(), IframeHost {
         buildUi()
         setContentView(root)
         hideSystemBars()
+        Updater.cleanup(this)
+        root.postDelayed({ checkUpdate(false) }, 8000)   // kiem tra ban moi sau khi app on dinh
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             pop(old, false)
             pop(new, true)
@@ -5296,6 +5298,7 @@ class MainActivity : Activity(), IframeHost {
                 CloudSync.startLoop()                      // ap dung ngay chu ky moi
             },
             SRow("Phụ đề (CC)", { if (s.subsOff) "TẮT" else "BẬT" }) { s.subsOff = !s.subsOff; c.controller.applySubsChange() },
+            SRow("Kiểm tra cập nhật", { "v${Updater.currentName(this)}" }) { checkUpdate(true) },
             SRow("Hiển thị 2 cột", { onOff(two) }, true) { s.settingsTwoCols = !two }
         )
         val body = LinearLayout(this)
@@ -5383,6 +5386,68 @@ class MainActivity : Activity(), IframeHost {
         }
         dlg = showSheet(body, if (two) 1000 else 620)
         cells.getOrNull(sel.coerceIn(0, cells.size - 1))?.post { cells.getOrNull(sel.coerceIn(0, cells.size - 1))?.requestFocus() }
+    }
+
+    /** manual = true: bam tu Cai dat (bao ca khi la ban moi nhat / loi). false: tu dong luc mo app (chi bao khi co ban moi). */
+    private fun checkUpdate(manual: Boolean) {
+        if (manual) toast("Đang kiểm tra cập nhật...")
+        val show: (Updater.Info) -> Unit = { info -> showUpdateDialog(info) }
+        if (!manual) { Updater.autoCheck(this, show); return }
+        Updater.check(this) { r ->
+            when (r) {
+                is Updater.Result.Available -> show(r.info)
+                is Updater.Result.UpToDate -> toast("Đang dùng bản mới nhất (v${Updater.currentName(this)})")
+                is Updater.Result.Failed -> toast(r.reason)
+            }
+        }
+    }
+
+    private fun showUpdateDialog(info: Updater.Info) {
+        if (isFinishing || isDestroyed) return
+        val notes = info.notes.trim().take(400)
+        track(
+            AlertDialog.Builder(this)
+                .setTitle("Có bản mới ${info.tag}")
+                .setMessage("Bạn đang dùng v${Updater.currentName(this)}." + if (notes.isEmpty()) "" else "\n\n$notes")
+                .setPositiveButton("Cập nhật") { _, _ -> startUpdate(info) }
+                .setNegativeButton("Để sau", null)
+                .setNeutralButton("Bỏ qua bản này") { _, _ -> Updater.skipVersion(this, info.minor) }
+        )
+    }
+
+    /** Tai APK trong app (co thanh phan tram) roi mo trinh cai dat cua Android. */
+    private fun startUpdate(info: Updater.Info) {
+        val url = info.apkUrl
+        if (url == null) {   // release khong co file .apk -> mo trang release de tai tay
+            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.pageUrl))) } catch (e: Throwable) { toast("Không mở được trình duyệt") }
+            return
+        }
+        if (!Updater.canInstall(this)) {
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle("Cho phép cài bản cập nhật")
+                    .setMessage("Android cần bạn bật \"Cho phép từ nguồn này\" cho Youtube Player một lần. Bật xong, quay lại và bấm Cập nhật lần nữa.")
+                    .setPositiveButton("Mở cài đặt") { _, _ ->
+                        try { Updater.openInstallPermission(this) } catch (e: Throwable) { toast("Không mở được màn hình cấp quyền") }
+                    }
+                    .setNegativeButton("Hủy", null)
+            )
+            return
+        }
+        val dlg = track(
+            AlertDialog.Builder(this)
+                .setTitle("Đang tải ${info.tag}")
+                .setMessage("Đang tải... 0%")
+                .setCancelable(false)
+                .setNegativeButton("Hủy") { _, _ -> Updater.cancelDownload() }
+        )
+        Updater.download(this, url,
+            onProgress = { pct -> if (dlg.isShowing) dlg.setMessage(if (pct >= 0) "Đang tải... $pct%" else "Đang tải...") },
+            onDone = { file, err ->
+                if (dlg.isShowing) dlg.dismiss()
+                if (file == null) { if (err != "Đã hủy") toast(err) }
+                else if (!Updater.install(this, file)) toast("Không mở được trình cài đặt")
+            })
     }
 
     private fun confirmReset() {
