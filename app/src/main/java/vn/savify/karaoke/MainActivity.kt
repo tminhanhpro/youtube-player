@@ -451,6 +451,7 @@ class MainActivity : Activity(), IframeHost {
     override fun onDestroy() {
         nextAnim?.cancel()
         CloudSync.onApplied = null
+        CloudSync.onCodeChanged = null
         CloudSync.detach()
         detachCore()
         scope.cancel()
@@ -500,6 +501,13 @@ class MainActivity : Activity(), IframeHost {
             runOnUiThread {
                 afterFavsChanged()
                 HomeFeed.clearCache(c.settings.sp)
+            }
+        }
+        // TV khac doi ma khoi phuc -> TV nay tu chuyen theo: bao + cap nhat ma dang hien tren man hinh
+        CloudSync.onCodeChanged = { nc ->
+            runOnUiThread {
+                toast("Mã khôi phục đã được đổi sang ${CloudSync.pretty(nc)}")
+                syncDlgRef?.let { if (it.isShowing) { it.dismiss(); showSyncDialog() } }
             }
         }
         CloudSync.attach(c.settings.sp, scope)
@@ -4529,6 +4537,8 @@ class MainActivity : Activity(), IframeHost {
     private fun syncSummary(): String = core?.let { CloudSync.summary(it.settings.sp) } ?: ""
 
     /** Ma khoi phuc + dong bo cua profile dang dung. */
+    private var syncDlgRef: AlertDialog? = null
+
     private fun showSyncDialog() {
         val c = core ?: return
         val sp = c.settings.sp
@@ -4606,7 +4616,9 @@ class MainActivity : Activity(), IframeHost {
         }
         gap(cancel)
         dlg = showSheet(body, 760)
+        syncDlgRef = dlg
         (first ?: cancel).post { (first ?: cancel).requestFocus() }
+        if (code != null) scope.launch(Dispatchers.IO) { try { CloudSync.syncNow() } catch (e: Exception) { } }   // mo man hinh nay la kiem tra ngay ma co bi doi o TV khac khong
     }
 
     /**
