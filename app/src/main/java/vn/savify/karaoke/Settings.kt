@@ -82,6 +82,11 @@ class Settings(ctx: Context) {
         get() = sp.getString("uiMode", "music") ?: "music"
         set(v) { sp.edit().putString("uiMode", v).apply() }
 
+    /** Chu ky tu dong dong bo (giay): 30 | 60 (mac dinh) | 120 | 300 | 600 | 1800 */
+    var syncSec: Int
+        get() = sp.getInt("syncSec", 60).coerceIn(15, 3600)
+        set(v) { sp.edit().putInt("syncSec", v.coerceIn(15, 3600)).apply() }
+
     var token: String
         get() {
             val t = sp.getString("token", null)

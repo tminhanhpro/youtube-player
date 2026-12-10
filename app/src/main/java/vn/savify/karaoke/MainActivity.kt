@@ -4089,7 +4089,7 @@ class MainActivity : Activity(), IframeHost {
             g.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, p(40) * 0.52f)
             g.background = ovalBg(0xFF546E7A.toInt(), 0, 0)
             profileBtn.addView(g, lin(p(40), p(40)))
-            name = lbl("Tạo profile", 20, TXT, true, 1)
+            name = lbl("User", 20, TXT, true, 1)
         }
         name.maxWidth = p(170)
         name.ellipsize = TextUtils.TruncateAt.END
@@ -4185,7 +4185,7 @@ class MainActivity : Activity(), IframeHost {
             sv.addView(box1)
             body.addView(sv, lin(-1, p(400)))
         } else body.addView(box1, lin(-1, -2))
-        val add = row(glyph("＋"), "Tạo profile mới", false) { dlg?.dismiss(); showProfileCreate(null) }
+        val add = row(glyph("＋"), "Tạo tài khoản mới", false) { dlg?.dismiss(); showProfileCreate(null) }
         body.addView(add, lin(-1, p(64), t = 10))
         body.addView(row(glyph("🔑"), "Đăng nhập hồ sơ khác", false) { dlg?.dismiss(); showLogin() }, lin(-1, p(64), t = 8))
         body.addView(sectionLabel("PROFILE ĐANG DÙNG"), lin(-1, -2, l = 8, t = 14, b = 2))
@@ -4214,7 +4214,7 @@ class MainActivity : Activity(), IframeHost {
         var sel = edit?.icon ?: (Profiles.count() % Profiles.ICONS.size)
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
-        body.addView(lbl(if (edit != null) "✎  Sửa profile" else "👤  Tạo profile", 32, TXT, true, 1), lin(-1, -2))
+        body.addView(lbl(if (edit != null) "✎  Sửa profile" else "👤  Tạo tài khoản", 32, TXT, true, 1), lin(-1, -2))
         val hint = if (edit != null) "Đổi tên hoặc biểu tượng. Mật khẩu giữ nguyên."
         else "Mỗi profile có Yêu thích, Kênh đăng ký, Lịch sử nghe riêng." +
             (if (cloud) " Tên + mật khẩu dùng để đăng nhập lại ở TV khác (tên không được trùng ai). Mật khẩu chỉ để tránh trùng hồ sơ nên cứ đặt đơn giản." else "") +
@@ -4305,7 +4305,7 @@ class MainActivity : Activity(), IframeHost {
                 }
             }
         }
-        val okBtn = sheetBtn(if (edit != null) "Lưu" else "Tạo profile", true) { ok() }
+        val okBtn = sheetBtn(if (edit != null) "Lưu" else "Tạo tài khoản", true) { ok() }
         gap(okBtn)
         if (edit == null) {
             gap(sheetBtn("🔑  Đăng nhập (đã có hồ sơ)", false) { dlg?.dismiss(); showLogin() })
@@ -4424,11 +4424,45 @@ class MainActivity : Activity(), IframeHost {
                 when {
                     res.second.isNotEmpty() -> toast("⚠ Không kiểm tra được mã: ${res.second}")
                     res.first == null -> toast("Mã này không tồn tại, kiểm tra lại")
-                    else -> enterAccount(res.first!!.name.ifEmpty { "Profile ${Profiles.count() + 1}" }, cc, res.first!!.icon)
+                    else -> enterAccount(res.first!!.name.ifEmpty { "Profile ${Profiles.count() + 1}" }, res.first!!.code, res.first!!.icon)
                 }
             }
         }, lin(-1, p(56), t = 14))
         body.addView(sheetBtn("Hủy", false) { dlg?.dismiss() }, lin(-1, p(56), t = 10))
+        dlg = showSheet(body, 780)
+        et.post { et.requestFocus() }
+    }
+
+    private fun fmtSyncSec(sec: Int) = if (sec < 60) "$sec giây" else "${sec / 60} phút"
+
+    /** Tuy chinh ma khoi phuc: doi THAT ma tren may chu (ma moi nhap o TV nao cung vao duoc), ma cu van tu chuyen theo. */
+    private fun showCustomCode() {
+        val cur = CloudSync.code() ?: return
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl("✏  Tuỳ chỉnh mã khôi phục", 32, TXT, true, 1), lin(-1, -2))
+        body.addView(lbl("Mã hiện tại:", 20, MUTED, false, 1), lin(-1, -2, t = 8))
+        body.addView(lbl(CloudSync.pretty(cur), if (cur.length > 12) 34 else 44, CYAN, true, 1), lin(-1, -2, t = 2, b = 6))
+        body.addView(
+            lbl("Gõ mã mới dễ nhớ: 6–20 ký tự chữ hoặc số, không dấu (VD: NHACCUABA). Đổi xong, nhập mã mới ở TV nào cũng vào đúng hồ sơ này. TV khác đang dùng mã cũ sẽ tự chuyển sang mã mới ở lần đồng bộ kế tiếp.", 20, MUTED, false, 6),
+            lin(-1, -2, b = 8)
+        )
+        val et = inputField("Mã mới, VD: NHACCUABA", 24)
+        et.inputType = et.inputType or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        body.addView(et, lin(-1, p(60)))
+        var dlg: AlertDialog? = null
+        body.addView(sheetBtn("Đổi mã", true) {
+            val nc = CloudSync.cleanCode(et.text.toString())
+            if (nc == null) { toast("Mã gồm 6–20 ký tự chữ hoặc số, không dấu"); return@sheetBtn }
+            if (nc == cur) { toast("Đây đang là mã hiện tại của bạn"); return@sheetBtn }
+            dlg?.dismiss()
+            syncRun("Đang đổi mã…") {
+                val real = CloudSync.renameCode(nc)
+                runOnUiThread { showSyncDialog() }
+                "✔ Đã đổi mã. Mã mới: ${CloudSync.pretty(real)}"
+            }
+        }, lin(-1, p(56), t = 14))
+        body.addView(sheetBtn("Hủy", false) { dlg?.dismiss(); showSyncDialog() }, lin(-1, p(56), t = 10))
         dlg = showSheet(body, 780)
         et.post { et.requestFocus() }
     }
@@ -4530,6 +4564,7 @@ class MainActivity : Activity(), IframeHost {
         } else {
             body.addView(lbl("Mã khôi phục của hồ sơ này (nhập ở TV khác là tự vào, không cần tên và mật khẩu):", 20, MUTED, false, 3), lin(-1, -2, t = 8))
             body.addView(lbl(CloudSync.pretty(code), if (code.length > 12) 36 else 54, CYAN, true, 1), lin(-1, -2, t = 2, b = 6))
+            body.addView(lbl("Tự động đồng bộ mỗi ${fmtSyncSec(c.settings.syncSec)} (đổi trong Cài đặt).", 18, MUTED, false, 2), lin(-1, -2, b = 4))
             if (CloudSync.lastError.isNotEmpty()) body.addView(lbl("⚠ Lần đồng bộ gần nhất lỗi: ${CloudSync.lastError}", 20, MUTED, false, 3), lin(-1, -2, b = 4))
             val merge = sheetBtn("🔄  Đồng bộ ngay (gộp 2 chiều, không mất gì)", true) {
                 dlg?.dismiss()
@@ -4561,6 +4596,7 @@ class MainActivity : Activity(), IframeHost {
                     }
                 }
             }
+            btn("✏  Tuỳ chỉnh mã (đổi tên mã cho dễ nhớ)") { dlg?.dismiss(); showCustomCode() }
             btn("🔑  Nhập mã khôi phục khác") { dlg?.dismiss(); showRecoveryJoin() }
             btn("🚪  Tắt đồng bộ trên TV này") {
                 dlg?.dismiss()
@@ -5241,6 +5277,12 @@ class MainActivity : Activity(), IframeHost {
                 applyGridCols(s.gridCols)
             },
             SRow("Tự phóng lớn video sau", { if (s.fullscreenSec == 0) "TẮT" else "${s.fullscreenSec} giây" }) { cycleFullscreenSec(false) },
+            SRow("Tự đồng bộ mỗi", { fmtSyncSec(s.syncSec) }) {
+                val opts = intArrayOf(30, 60, 120, 300, 600, 1800)
+                val i = opts.indexOf(s.syncSec)
+                s.syncSec = opts[(i + 1) % opts.size]   // i = -1 (gia tri la) -> ve 30 giay
+                CloudSync.startLoop()                      // ap dung ngay chu ky moi
+            },
             SRow("Phụ đề (CC)", { if (s.subsOff) "TẮT" else "BẬT" }) { s.subsOff = !s.subsOff; c.controller.applySubsChange() },
             SRow("Hiển thị 2 cột", { onOff(two) }, true) { s.settingsTwoCols = !two }
         )

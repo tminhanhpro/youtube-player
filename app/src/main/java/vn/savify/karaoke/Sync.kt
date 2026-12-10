@@ -98,6 +98,13 @@ object CloudSync {
         rpc("sync_put", JSONObject().put("p_code", code).put("p_data", data))
     }
 
+    /** Ma cu da duoc doi sang ma khac -> ma moi; null = khong phai ma da doi (hoac may chu chua co ham sync_resolve). */
+    fun resolve(code: String): String? {
+        val t = rpc("sync_resolve", JSONObject().put("p_code", code)).trim().trim('"')
+        if (t.isEmpty() || t == "null") return null
+        return cleanCode(t)
+    }
+
     // ------------------------------------------------------------------ Tinh trang + lap lich
     @Volatile private var sp: SharedPreferences? = null
     private var scope: CoroutineScope? = null
@@ -143,7 +150,12 @@ object CloudSync {
         listener = null
     }
 
-    /** Vong nen: dong bo sau 3 giay roi cu 3 phut 1 lan (de TV kia cap nhat thi TV nay thay). */
+    /** Chu ky tu dong dong bo (giay): mac dinh 60, doi trong Cai dat. Doc moi vong nen doi xong la ap dung. */
+    const val KEY_SYNC_SEC = "syncSec"
+    const val DEFAULT_SYNC_SEC = 60
+    fun intervalSec(): Int = (sp?.getInt(KEY_SYNC_SEC, DEFAULT_SYNC_SEC) ?: DEFAULT_SYNC_SEC).coerceIn(15, 3600)
+
+    /** Vong nen: dong bo sau 3 giay roi cu [intervalSec] giay 1 lan (de TV kia cap nhat thi TV nay thay). */
     fun startLoop() {
         loopJob?.cancel()
         val sc = scope ?: return
@@ -152,7 +164,7 @@ object CloudSync {
             delay(3000)
             while (isActive) {
                 try { syncNow() } catch (e: Exception) { }
-                delay(180000)
+                delay(intervalSec() * 1000L)
             }
         }
     }
@@ -290,9 +302,18 @@ object CloudSync {
     /** Doc ban tren may chu -> gop voi du lieu TV nay -> ghi lai TV nay -> (neu co gi moi) day len. Goi o luong nen. */
     fun syncNow(first: Boolean = false): SyncResult = synchronized(runLock) {
         val p = sp ?: throw SyncException("Chưa sẵn sàng")
-        val code = code() ?: throw SyncException("Chưa có mã đồng bộ")
+        var code = code() ?: throw SyncException("Chưa có mã đồng bộ")
         try {
-            val remoteJson = get(code)
+            var remoteJson = get(code)
+            if (remoteJson == null && !first) {
+                // Ma da bi TV khac doi ten (Tuy chinh ma) -> tu chuyen sang ma moi, khong tao lai ma cu
+                val moved = try { resolve(code) } catch (e: SyncException) { null }
+                if (moved != null && moved != code) {
+                    p.edit().putString(KEY_CODE, moved).commit()
+                    code = moved
+                    remoteJson = get(code)
+                }
+            }
             val remote = SyncCore.parse(remoteJson)
             val now = System.currentTimeMillis()
             val res = SyncCore.merge(localBlob(p, now), remote, first, now)
@@ -327,7 +348,8 @@ object CloudSync {
         val code: String
         if (custom != null) {
             code = cleanCode(custom) ?: throw SyncException("Mã gồm 6–20 ký tự chữ hoặc số, không dấu")
-            if (get(code) != null) throw SyncException("Mã này đã có người dùng — nếu là mã của bạn hãy chọn “Nhập mã”")
+            if (get(code) != null || (try { resolve(code) } catch (e: SyncException) { null }) != null)
+                throw SyncException("Mã này đã có người dùng — nếu là mã của bạn hãy chọn “Nhập mã”")
         } else {
             var nc = newCode()
             var tries = 0
@@ -364,6 +386,39 @@ object CloudSync {
             throw e
         }
         startLoop()
+    }
+
+    /**
+     * Tuy chinh ma khoi phuc: doi THAT ma tren may chu (du lieu dong bo + tai khoan chuyen sang ma moi), roi doi ma o TV nay.
+     * Day du lieu len ma cu truoc de khong mat gi. Ma cu thanh bi danh: TV khac dang dung ma cu tu chuyen sang ma moi o lan dong bo sau.
+     * Tra ve ma moi. Loi (ma da co nguoi dung, mat mang...) thi KHONG doi gi ca, van dung ma cu binh thuong.
+     */
+    fun renameCode(raw: String): String = synchronized(runLock) {
+        val p = sp ?: throw SyncException("Chưa sẵn sàng")
+        val old = code() ?: throw SyncException("Chưa bật đồng bộ")
+        val nc = cleanCode(raw) ?: throw SyncException("Mã gồm 6–20 ký tự chữ hoặc số, không dấu")
+        if (nc == old) throw SyncException("Đây đang là mã hiện tại của bạn")
+        syncNow()   // dua ban moi nhat len ma cu, de ma moi co du du lieu
+        val cur = code() ?: old   // syncNow co the vua tu chuyen sang ma khac
+        if (nc == cur) throw SyncException("Đây đang là mã hiện tại của bạn")
+        val res = try {
+            rpc("sync_rename_code", JSONObject().put("p_old", cur).put("p_new", nc)).trim().trim('"')
+        } catch (e: SyncException) {
+            if (e.message?.startsWith("Chưa chạy supabase_sync.sql") == true)
+                throw SyncException("Cần chạy lại file supabase_sync.sql bản mới trên Supabase (có thêm hàm đổi mã) rồi thử lại")
+            throw e
+        }
+        when (res) {
+            "ok" -> {}
+            "taken" -> throw SyncException("Mã “${pretty(nc)}” đã có người dùng, hãy chọn mã khác")
+            "notfound" -> throw SyncException("Không tìm thấy mã hiện tại trên máy chủ, bấm Đồng bộ ngay rồi thử lại")
+            else -> throw SyncException("Không đổi được mã ($res)")
+        }
+        p.edit().putString(KEY_CODE, nc).commit()
+        // Xac nhan ma moi dung duoc that su (doc lai tu may chu)
+        try { get(nc) } catch (e: SyncException) { }
+        lastError = ""
+        nc
     }
 
     fun leave() {
@@ -410,13 +465,20 @@ object CloudSync {
     /** Chay [block] khi khong co lan dong bo nao dang chay (dung khi doi profile). */
     fun <T> exclusive(block: () -> T): T = synchronized(runLock) { block() }
 
-    class PeekInfo(val name: String, val icon: Int)
+    class PeekInfo(val name: String, val icon: Int, val code: String)
 
     /** Xem truoc 1 ma khoi phuc: null = ma khong ton tai; co thi kem ten + bieu tuong profile (ten rong neu may chu chua luu). */
     fun peek(raw: String): PeekInfo? {
         val code = cleanCode(raw) ?: throw SyncException("Mã gồm 6–20 ký tự chữ hoặc số")
-        val j = get(code) ?: return null
-        return PeekInfo(j.optString("pn", "").take(20), maxOf(0, j.optInt("pi", 0)))
+        var real = code
+        var j = get(real)
+        if (j == null) {
+            // Ma cu da duoc doi sang ma moi: van vao duoc, tu dung ma moi
+            val moved = try { resolve(code) } catch (e: SyncException) { null }
+            if (moved != null) { real = moved; j = get(real) }
+        }
+        if (j == null) return null
+        return PeekInfo(j.optString("pn", "").take(20), maxOf(0, j.optInt("pi", 0)), real)
     }
 
     // ---- Ho so (tai khoan) tren may chu: ten + mat khau -> ma khoi phuc. Ten khong trung nhau; mat khau chi de tranh trung ho so. ----
