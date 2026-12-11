@@ -5459,19 +5459,35 @@ class MainActivity : Activity(), IframeHost {
             )
             return
         }
+        val t0 = SystemClock.elapsedRealtime()
         val dlg = track(
             AlertDialog.Builder(this)
                 .setTitle("Đang tải ${info.tag}")
                 .setMessage("Đang tải... 0%")
                 .setCancelable(false)
-                .setNegativeButton("Hủy") { _, _ -> Updater.cancelDownload() }
+                .setNegativeButton("Hủy", null)
         )
+        // Bo qua cu bam OK con dang giu tu hop thoai "Co ban moi" (remote) -> khong tu huy luc vua mo
+        dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+            if (SystemClock.elapsedRealtime() - t0 > 2500) Updater.cancelDownload()
+        }
+        fun fail(msg: String) {
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle("Cập nhật chưa xong")
+                    .setMessage(msg)
+                    .setPositiveButton("Mở trang tải") { _, _ ->
+                        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.pageUrl))) } catch (e: Throwable) { toast("Không mở được trình duyệt") }
+                    }
+                    .setNegativeButton("Đóng", null)
+            )
+        }
         Updater.download(this, url,
             onProgress = { pct -> if (dlg.isShowing) dlg.setMessage(if (pct >= 0) "Đang tải... $pct%" else "Đang tải...") },
             onDone = { file, err ->
                 if (dlg.isShowing) dlg.dismiss()
-                if (file == null) { if (err != "Đã hủy") toast(err) }
-                else if (!Updater.install(this, file)) toast("Không mở được trình cài đặt")
+                if (file == null) { if (err != "Đã hủy") fail(err) }
+                else if (!Updater.install(this, file)) fail("Đã tải xong nhưng không mở được trình cài đặt của Android.")
             })
     }
 
@@ -7528,7 +7544,21 @@ class MainActivity : Activity(), IframeHost {
      * Mix cua toi / Tim nhanh (bi nhay vao thanh tim kiem hoac ket), nay chuyen focus theo thu tu co dinh, khong phu thuoc cach Android doan.
      */
     private fun navTopZone(up: Boolean): Boolean {
-        if (ytMode) return false
+        if (ytMode) {
+            // Che do YOUTUBE: o tim kiem / nut XOA / nut TIM bam ↓ -> nhay thang xuong dong goi y dau tien
+            // (neu khong Android se chon hang chip ben duoi, va bang goi y bi dong lai)
+            if (up || !suggestVisible) return false
+            val yf = currentFocus ?: return false
+            if (!(searchEt.hasFocus() || yf === editBox || barFocus.indexOf(yf) in 1..3)) return false
+            val l = ArrayList<View>()
+            suggestBox.addFocusables(l, View.FOCUS_DOWN)
+            val vis = l.filter { it.isShown && it.width > 0 }
+            val topY = vis.minOfOrNull { v -> val loc = IntArray(2); v.getLocationOnScreen(loc); loc[1] } ?: return false
+            val first = vis.filter { v -> val loc = IntArray(2); v.getLocationOnScreen(loc); loc[1] == topY }
+            val tgt = nearestX(yf, first) ?: first.firstOrNull() ?: return false
+            tgt.requestFocus()
+            return true
+        }
         val f = currentFocus ?: return false
         if (searchEt.hasFocus() || suggestVisible && (f.parent === suggestBox || f.tag == "sugg")) return false
         val fChips = filterChipViews()
