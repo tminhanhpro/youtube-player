@@ -1197,6 +1197,7 @@ class MainActivity : Activity(), IframeHost {
             override fun setVisibility(visibility: Int) {
                 super.setVisibility(visibility)
                 if (this@MainActivity::suggestScroll.isInitialized) suggestScroll.visibility = visibility
+                if (visibility == View.VISIBLE) post { ytPositionSuggest() }
             }
         }
         suggestBox.orientation = LinearLayout.VERTICAL
@@ -1777,6 +1778,30 @@ class MainActivity : Activity(), IframeHost {
         videoBox.addView(fs, flp)
 
         root.addView(videoBox, FrameLayout.LayoutParams(0, 0))
+
+        // Bang goi y tim kiem cua che do YOUTUBE: NAM DE TREN video (khong day layout), nen video khong bao gio bi xe dich
+        ytSuggestOverlay = FrameLayout(this)
+        ytSuggestOverlay.elevation = p(12).toFloat()
+        root.addView(ytSuggestOverlay, FrameLayout.LayoutParams(0, -2))
+    }
+
+    /** Dat bang goi y ngay duoi hang chip (vi tri cua ytSuggestHolder, cao 0), de len tren video. */
+    private fun ytPositionSuggest() {
+        if (!ytMode || !::ytSuggestOverlay.isInitialized || !::ytSuggestHolder.isInitialized) return
+        if (ytSuggestHolder.width == 0) return
+        val a = IntArray(2)
+        val b = IntArray(2)
+        ytSuggestHolder.getLocationInWindow(a)
+        root.getLocationInWindow(b)
+        val lp = ytSuggestOverlay.layoutParams as FrameLayout.LayoutParams
+        val l = a[0] - b[0]
+        val t = a[1] - b[1]
+        if (lp.width == ytSuggestHolder.width && lp.leftMargin == l && lp.topMargin == t) return
+        lp.width = ytSuggestHolder.width
+        lp.leftMargin = l
+        lp.topMargin = t
+        lp.gravity = Gravity.TOP or Gravity.START
+        ytSuggestOverlay.layoutParams = lp
     }
 
     // ------------------------------------------------------------------ video box: nho <-> toan man hinh
@@ -6562,7 +6587,8 @@ class MainActivity : Activity(), IframeHost {
     private var ytPlayAt = 0L
     private var ytReturnFocus: View? = null
     private val ytNavBtns = LinkedHashMap<String, LinearLayout>()
-    private lateinit var ytSuggestHolder: FrameLayout
+    private lateinit var ytSuggestHolder: FrameLayout   // diem neo (cao 0) trong khung YOUTUBE
+    private lateinit var ytSuggestOverlay: FrameLayout   // khung chua bang goi y, nam tren video
     private lateinit var ytChipScroll: android.widget.HorizontalScrollView
     private lateinit var ytChipRow: LinearLayout
     private lateinit var ytListView: LinearLayout
@@ -6646,8 +6672,18 @@ class MainActivity : Activity(), IframeHost {
         catBtnView.visibility = if (yt) View.GONE else View.VISIBLE
         // bang goi y tim kiem dung chung: chuyen sang khung cua che do dang dung
         (suggestScroll.parent as? ViewGroup)?.removeView(suggestScroll)
-        if (yt) ytSuggestHolder.addView(suggestScroll, FrameLayout.LayoutParams(-1, -2))
-        else centerCol.addView(suggestScroll, 0, lin(-1, -2, t = 8))
+        if (yt) {
+            ytSuggestOverlay.removeAllViews()
+            suggestScroll.background = box(BG, 18, 2, BORDER)   // nen dac: khong de video lo qua khe giua cac dong
+            suggestScroll.setPadding(p(6), p(6), p(6), p(6))
+            ytSuggestOverlay.addView(suggestScroll, FrameLayout.LayoutParams(-1, -2))
+            ytSuggestOverlay.post { ytPositionSuggest() }
+        } else {
+            ytSuggestOverlay.removeAllViews()
+            suggestScroll.background = null
+            suggestScroll.setPadding(0, 0, 0, 0)
+            centerCol.addView(suggestScroll, 0, lin(-1, -2, t = 8))
+        }
         videoBox.visibility = if (yt && !ytWatching) View.GONE else View.VISIBLE
         if (!initial) rebuildQuickBar()
         if (yt) {
@@ -6738,7 +6774,8 @@ class MainActivity : Activity(), IframeHost {
         col.addView(nav, lin(-1, p(56)))
 
         ytSuggestHolder = FrameLayout(this)
-        col.addView(ytSuggestHolder, lin(-1, -2, t = 6))
+        col.addView(ytSuggestHolder, lin(-1, 0, t = 6))   // chi la diem neo: bang goi y ve de len tren, khong chiem cho
+        ytSuggestHolder.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> ytPositionSuggest() }
 
         ytListView = LinearLayout(this)
         ytListView.orientation = LinearLayout.VERTICAL
