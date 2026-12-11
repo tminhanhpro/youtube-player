@@ -6522,14 +6522,41 @@ class MainActivity : Activity(), IframeHost {
                 val cf = currentFocus
                 if (ytMode && suggestVisible && cf != null && isInSuggest(cf)) {
                     // Bang goi y nam de tren cac the ket qua: chi tim trong bang goi y (neu khong con tro nhay xuong the nam duoi bang)
-                    if (spatialMove(suggestBox, cf, e.keyCode)) return true
+                    val tg = suggestMove(cf, e.keyCode)
+                    if (tg != null) { tg.requestFocus(); return true }
                     if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP) { editBox.requestFocus(); return true }
-                    return true   // het dong: dung yen, khong thoat ra ngoai
+                    return true   // het bang: dung yen, khong thoat ra ngoai
                 }
                 if (spatialMove(window?.decorView, cf, e.keyCode)) return true
             }
         }
         return super.dispatchKeyEvent(e)
+    }
+
+    /**
+     * Muc ke tiep trong bang goi y theo huong mui ten: tim trong TAT CA cac muc cua bang (ke ca muc dang bi cuon ra ngoai khung),
+     * chon muc gan nhat theo huong, cung hang/cot thi uu tien lech it nhat. Tra null neu khong con muc nao theo huong do.
+     */
+    private fun suggestMove(f: View, key: Int): View? {
+        val l = ArrayList<View>()
+        suggestBox.addFocusables(l, View.FOCUS_DOWN)
+        val fr = screenRect(f)
+        var best: View? = null
+        var bestScore = Long.MAX_VALUE
+        for (v in l) {
+            if (v === f || !v.isShown || !v.isEnabled || v.width <= 0 || v.height <= 0) continue
+            val r = screenRect(v)
+            val dx = Math.abs(r.centerX() - fr.centerX()).toLong()
+            val dy = Math.abs(r.centerY() - fr.centerY()).toLong()
+            val score: Long = when (key) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { if (r.top < fr.bottom - 2) continue; (r.top - fr.bottom) * 4 + dx }
+                KeyEvent.KEYCODE_DPAD_UP -> { if (r.bottom > fr.top + 2) continue; (fr.top - r.bottom) * 4 + dx }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (r.left < fr.right - 2 || dy > maxOf(fr.height(), r.height())) continue; (r.left - fr.right) + dy * 4 }
+                else -> { if (r.right > fr.left + 2 || dy > maxOf(fr.height(), r.height())) continue; (fr.left - r.right) + dy * 4 }
+            }
+            if (score < bestScore) { bestScore = score; best = v }
+        }
+        return best
     }
 
     private fun isInSuggest(v: View): Boolean {
