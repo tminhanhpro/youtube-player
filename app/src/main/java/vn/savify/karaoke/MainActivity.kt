@@ -7181,7 +7181,7 @@ class MainActivity : Activity(), IframeHost {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
         c.setPadding(p(8), p(8), p(8), p(10))
-        focusable(c, box(Color.TRANSPARENT, 18), box(FOCUS_CARD, 18, 4, CYAN))
+        focusable(c, box(PANEL, 18, 2, BORDER), box(FOCUS_CARD, 18, 4, CYAN))
         val tw = cw - p(16)
         val th = FrameLayout(this)
         val iv = ImageView(this)
