@@ -5517,6 +5517,8 @@ class MainActivity : Activity(), IframeHost {
 
     override fun onBackPressed() {
         if (ytMode) {
+            // Bang goi y tim kiem dang mo: BACK chi dong bang goi y (khong thoat video / trang)
+            if (suggestVisible) { stopEditing(true); hideSuggest(); return }
             if (ytWatching) { ytLeaveWatch(true); return }
             if (ytTab != "home") { ytOpenTab("home"); return }
             confirmExit()
@@ -5553,6 +5555,7 @@ class MainActivity : Activity(), IframeHost {
 
     /** Focus roi khoi o tim kiem / cac hang goi y (vd xuong luoi ket qua) thi dong bang goi y. */
     private fun onFocusMoved(n: View?) {
+        if (ytMode) return   // che do YOUTUBE: bang goi y chi dong khi chon 1 muc hoac bam BACK
         if (!suggestVisible || n == null) return
         if (n === searchEt || n === editBox || n.parent === suggestBox || n.tag == "sugg") return
         val bi = barFocus.indexOf(n)
@@ -6515,11 +6518,24 @@ class MainActivity : Activity(), IframeHost {
             if (fullscreen) {
                 exitFullscreen()
                 if (!isMediaKey(e.keyCode)) return true
-            } else if (isDpadKey(e.keyCode) && dialogs == 0 && spatialMove(window?.decorView, currentFocus, e.keyCode)) {
-                return true
+            } else if (isDpadKey(e.keyCode) && dialogs == 0) {
+                val cf = currentFocus
+                if (ytMode && suggestVisible && cf != null && isInSuggest(cf)) {
+                    // Bang goi y nam de tren cac the ket qua: chi tim trong bang goi y (neu khong con tro nhay xuong the nam duoi bang)
+                    if (spatialMove(suggestBox, cf, e.keyCode)) return true
+                    if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP) { editBox.requestFocus(); return true }
+                    return true   // het dong: dung yen, khong thoat ra ngoai
+                }
+                if (spatialMove(window?.decorView, cf, e.keyCode)) return true
             }
         }
         return super.dispatchKeyEvent(e)
+    }
+
+    private fun isInSuggest(v: View): Boolean {
+        var p: android.view.ViewParent? = v.parent
+        while (p != null) { if (p === suggestBox) return true; p = p.parent }
+        return false
     }
 
     private fun isDpadKey(k: Int) = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN ||
