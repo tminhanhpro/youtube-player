@@ -6543,6 +6543,8 @@ class MainActivity : Activity(), IframeHost {
     private var ytMode = false
     private var ytWatching = false
     private var ytTab = "home"
+    private var ytHomeKey = "home"   // chip dang sang khi o trang chu: home|foryou|hot|music|game|tech|live|anime|news
+    private val ytHomeKeys = arrayOf("foryou", "hot", "music", "game", "tech", "live", "anime", "news")
     private var ytCols = 4
     private var ytGen = 0
     private var ytJob: Job? = null
@@ -6695,27 +6697,45 @@ class MainActivity : Activity(), IframeHost {
         val nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
         nav.gravity = Gravity.CENTER_VERTICAL
-        fun navBtn(key: String, emoji: String?, icon: String?, label: String, act: () -> Unit) {
+        // 1 hang duy nhat, KHONG an chip nao: co chu theo be rong man hinh, moi chip chiem phan theo do dai chu
+        val navItems = listOf(
+            "home" to "Trang chủ", "hot" to "Thịnh hành", "foryou" to "Dành cho bạn", "favs" to "Yêu thích",
+            "music" to "Âm nhạc", "anime" to "Hoạt hình", "game" to "Trò chơi", "news" to "Tin tức",
+            "tech" to "Công nghệ", "live" to "Trực tiếp", "subs" to "Đăng ký", "lib" to "Thư viện", "settings" to "Cài đặt"
+        )
+        val navAvail = resources.displayMetrics.widthPixels - p(64)
+        val meter = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        meter.typeface = Typeface.DEFAULT_BOLD
+        fun navW(text: String, size: Int): Float {
+            meter.textSize = size * sc
+            return meter.measureText(text) + 2 * (size * 0.55f * sc)   // chu + dem 2 ben
+        }
+        var navSize = 22
+        while (navSize > 11 && navItems.sumOf { navW(it.second, navSize).toDouble() } + p(6 * navItems.size) > navAvail) navSize--
+        fun navBtn(key: String, label: String, act: () -> Unit) {
             val b = LinearLayout(this)
             b.orientation = LinearLayout.HORIZONTAL
             b.gravity = Gravity.CENTER
-            b.setPadding(p(20), 0, p(24), 0)
-            if (icon != null) b.addView(IconView(this, icon, TXT), lin(p(28), p(28)))
-            else b.addView(lbl(emoji ?: "", 26, TXT, true), lin(-2, -2))
-            b.addView(lbl(label, 22, TXT, true, 1), lin(-2, -2, l = 10))
+            b.addView(lbl(label, navSize, TXT, true, 1), lin(-2, -2))
             b.contentDescription = label
             b.setOnClickListener { act() }
             ytNavBtns[key] = b
-            nav.addView(b, lin(-2, p(56), r = 12))
+            nav.addView(b, lin(0, p(52), navW(label, navSize), r = 6))
         }
-        navBtn("home", "🏠", null, "Trang chủ") { ytOpenTab("home") }
-        navBtn("favs", null, "heart", "Yêu thích") { ytOpenTab("favs") }
-        navBtn("subs", "🔔", null, "Đăng ký") { ytOpenTab("subs") }
-        navBtn("lib", "📚", null, "Thư viện") { ytOpenTab("lib") }
-        navBtn("settings", null, "gear", "Cài đặt") { showSettings() }
-        nav.addView(spacer(), lin(0, 1, 1f))
-        navBtn("mode", null, "swap", "Chế độ") { showModeMenu() }
-        col.addView(nav, lin(-1, p(60)))
+        navBtn("home", "Trang chủ") { ytOpenTab("home") }
+        navBtn("hot", "Thịnh hành") { ytHomeChip(1) }
+        navBtn("foryou", "Dành cho bạn") { ytHomeChip(0) }
+        navBtn("favs", "Yêu thích") { ytOpenTab("favs") }
+        navBtn("music", "Âm nhạc") { ytHomeChip(2) }
+        navBtn("anime", "Hoạt hình") { ytHomeChip(6) }
+        navBtn("game", "Trò chơi") { ytHomeChip(3) }
+        navBtn("news", "Tin tức") { ytHomeChip(7) }
+        navBtn("tech", "Công nghệ") { ytHomeChip(4) }
+        navBtn("live", "Trực tiếp") { ytHomeChip(5) }
+        navBtn("subs", "Đăng ký") { ytOpenTab("subs") }
+        navBtn("lib", "Thư viện") { ytOpenTab("lib") }
+        navBtn("settings", "Cài đặt") { showSettings() }
+        col.addView(nav, lin(-1, p(56)))
 
         ytSuggestHolder = FrameLayout(this)
         col.addView(ytSuggestHolder, lin(-1, -2, t = 6))
@@ -6801,8 +6821,9 @@ class MainActivity : Activity(), IframeHost {
     }
 
     private fun ytRenderNav() {
+        val sel = if (ytTab == "home") ytHomeKey else ytTab
         for ((k, b) in ytNavBtns) {
-            val on = k == ytTab
+            val on = k == sel
             focusable(b, if (on) box(RED, 28) else box(PANEL2, 28, 2, BORDER), box(if (on) RED else FOCUS_CARD, 28, 4, CYAN))
             val c0 = if (on) Color.WHITE else TXT
             val first = b.getChildAt(0)
@@ -6940,6 +6961,7 @@ class MainActivity : Activity(), IframeHost {
     private fun ytOpenTab(key: String) {
         val c = core ?: return
         ytTab = key
+        if (key == "home") ytHomeKey = "home"
         ytLeaveWatch(false)
         hideSuggest()
         ytRenderNav()
@@ -6947,7 +6969,7 @@ class MainActivity : Activity(), IframeHost {
         val gen = ytStart()
         when (key) {
             "home" -> {
-                ytHomeChips(0)
+                ytSetChips(emptyList(), 0)   // chip da nam o hang tren cung
                 ytLoadForYou(gen)
             }
             "favs" -> {
@@ -6981,21 +7003,14 @@ class MainActivity : Activity(), IframeHost {
         if (nb != null && (cf == null || ytCards.contains(cf))) nb.post { nb.requestFocus() }
     }
 
-    private fun ytHomeChips(sel: Int) {
-        ytSetChips(listOf(
-            "Dành cho bạn" to { ytHomeChip(0) },
-            "Thịnh hành" to { ytHomeChip(1) },
-            "Âm nhạc" to { ytHomeChip(2) },
-            "Trò chơi" to { ytHomeChip(3) },
-            "Công nghệ" to { ytHomeChip(4) },
-            "Trực tiếp" to { ytHomeChip(5) }
-        ), sel)
-    }
-
+    /** Chip the loai o hang tren cung: 0 Danh cho ban, 1 Thinh hanh, 2 Am nhac, 3 Tro choi, 4 Cong nghe, 5 Truc tiep, 6 Hoat hinh, 7 Tin tuc. */
     private fun ytHomeChip(i: Int) {
         ytTab = "home"
+        ytHomeKey = ytHomeKeys[i]
+        ytLeaveWatch(false)
+        hideSuggest()
         ytRenderNav()
-        ytHomeChips(i)
+        ytSetChips(emptyList(), 0)
         val gen = ytStart()
         when (i) {
             0 -> ytLoadForYou(gen)
@@ -7003,7 +7018,9 @@ class MainActivity : Activity(), IframeHost {
             2 -> ytSearchGen(gen, "nhạc trẻ mới nhất")
             3 -> ytSearchGen(gen, "gameplay game hay nhất")
             4 -> ytSearchGen(gen, "công nghệ review điện thoại")
-            else -> ytSearchGen(gen, "live trực tiếp")
+            5 -> ytSearchGen(gen, "live trực tiếp")
+            6 -> ytSearchGen(gen, "phim hoạt hình hay nhất")
+            else -> ytSearchGen(gen, "tin tức mới nhất hôm nay")
         }
     }
 
