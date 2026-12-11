@@ -7,6 +7,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicLong
+import okhttp3.ConnectionPool
+import okhttp3.Protocol
 import android.os.Handler
 import android.os.Looper
 import okhttp3.OkHttpClient
@@ -21,7 +25,6 @@ import java.util.concurrent.TimeUnit
  */
 object Updater {
     const val REPO = "tminhanhpro/youtube-player"
-    private const val AUTO_CHECK_EVERY_MS = 6L * 60 * 60 * 1000   // tu kiem tra toi da 6 gio/lan
 
     class Info(val tag: String, val minor: Int, val apkUrl: String?, val pageUrl: String, val notes: String)
 
@@ -82,13 +85,10 @@ object Updater {
         }.start()
     }
 
-    /** Dung khi mo app: chi hoi toi da moi 6 gio va chi bao khi co ban moi. */
+    /** Tu kiem tra (goi luc mo app va moi 10 phut): chi bao khi co ban moi va chua bam "Bo qua" ban do. */
     fun autoCheck(ctx: Context, onAvailable: (Info) -> Unit) {
         val sp = ctx.getSharedPreferences("updater", Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (now - sp.getLong("last", 0L) < AUTO_CHECK_EVERY_MS) return
         check(ctx) { r ->
-            if (r !is Result.Failed) sp.edit().putLong("last", now).apply()
             if (r is Result.Available && sp.getInt("skip", 0) != r.info.minor) onAvailable(r.info)
         }
     }
@@ -120,8 +120,13 @@ object Updater {
         ctx.startActivity(i)
     }
 
+    private const val UA = "YoutubePlayer-Updater"
+    private const val PARTS = 4
+
     /**
-     * Tai APK ve bo nho tam. onProgress(percent -1 = chua biet) va onDone(file hoac null kem ly do) chay tren luong giao dien.
+     * Tai APK ve bo nho tam, NHANH: chia file thanh 4 phan tai song song (4 ket noi HTTP/1.1 rieng).
+     * May chu khong ho tro Range thi tai 1 luong nhu cu. onProgress(percent, -1 = chua biet) va onDone(file hoac null kem ly do)
+     * chay tren luong giao dien.
      */
     fun download(ctx: Context, url: String, onProgress: (Int) -> Unit, onDone: (File?, String) -> Unit) {
         cancelled = false
@@ -131,35 +136,93 @@ object Updater {
             try {
                 val f = apkFile(ctx)
                 f.delete()
-                val req = Request.Builder().url(url).header("User-Agent", "YoutubePlayer-Updater").build()
-                val dl = http.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
-                dl.newCall(req).execute().use dlResp@{ resp ->
-                    if (!resp.isSuccessful) { err = "Tải lỗi ${resp.code}"; return@dlResp }
-                    val body = resp.body ?: run { err = "Tải lỗi"; return@dlResp }
-                    val total = body.contentLength()
-                    var got = 0L
+                // moi luong 1 ket noi TCP rieng (HTTP/1.1, pool rieng) -> khong bi gop chung 1 ket noi HTTP/2
+                val dl = http.newBuilder()
+                    .protocols(listOf(Protocol.HTTP_1_1))
+                    .connectionPool(ConnectionPool(PARTS + 1, 1, TimeUnit.MINUTES))
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .build()
+
+                // 1) Xin 1 byte dau de biet kich thuoc that + dia chi sau chuyen huong + co ho tro Range khong
+                var finalUrl = url
+                var total = -1L
+                var ranged = false
+                dl.newCall(Request.Builder().url(url).header("Range", "bytes=0-0").header("User-Agent", UA).build()).execute().use { r ->
+                    finalUrl = r.request.url.toString()
+                    if (r.code == 206) {
+                        total = (r.header("Content-Range") ?: "").substringAfterLast('/').toLongOrNull() ?: -1L
+                        ranged = total > 0
+                    } else if (r.isSuccessful) {
+                        total = r.body?.contentLength() ?: -1L
+                    } else {
+                        err = "Tải lỗi ${r.code}"
+                    }
+                }
+
+                if (err.isEmpty()) {
+                    val got = AtomicLong(0)
                     var lastPct = -2
-                    body.byteStream().use { inp ->
-                        f.outputStream().use { o ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                if (cancelled) { err = "Đã hủy"; break }
-                                val n = inp.read(buf)
-                                if (n < 0) break
-                                o.write(buf, 0, n)
-                                got += n
-                                val pct = if (total > 0) (got * 100 / total).toInt() else -1
-                                if (pct != lastPct) { lastPct = pct; ui.post { onProgress(pct) } }
+                    fun report() {
+                        val pct = if (total > 0) (got.get() * 100 / total).toInt().coerceAtMost(100) else -1
+                        if (pct != lastPct) { lastPct = pct; ui.post { onProgress(pct) } }
+                    }
+
+                    if (ranged && total > 2_000_000L) {
+                        // 2a) tai song song
+                        RandomAccessFile(f, "rw").use { it.setLength(total) }
+                        val chunk = total / PARTS
+                        val results = Array(PARTS) { "" }
+                        val threads = (0 until PARTS).map { i ->
+                            val a = i * chunk
+                            val b = if (i == PARTS - 1) total - 1 else (i + 1) * chunk - 1
+                            Thread {
+                                results[i] = fetchRange(dl, finalUrl, f, a, b, got)
+                            }.also { it.start() }
+                        }
+                        while (threads.any { it.isAlive }) {
+                            Thread.sleep(150)
+                            report()
+                        }
+                        report()
+                        err = if (cancelled) "Đã hủy" else results.firstOrNull { it.isNotEmpty() } ?: ""
+                    } else {
+                        // 2b) may chu khong ho tro Range: tai 1 luong
+                        val rq = Request.Builder().url(finalUrl).header("User-Agent", UA).build()
+                        dl.newCall(rq).execute().use { resp ->
+                            if (!resp.isSuccessful) { err = "Tải lỗi ${resp.code}"; return@use }
+                            val body = resp.body ?: run { err = "Tải lỗi"; return@use }
+                            val len = body.contentLength()
+                            if (len > 0) total = len
+                            body.byteStream().use { inp ->
+                                f.outputStream().use { o ->
+                                    val buf = ByteArray(256 * 1024)
+                                    while (true) {
+                                        if (cancelled) { err = "Đã hủy"; break }
+                                        val n = inp.read(buf)
+                                        if (n < 0) break
+                                        o.write(buf, 0, n)
+                                        got.addAndGet(n.toLong())
+                                        report()
+                                    }
+                                }
                             }
                         }
                     }
-                    if (err.isNotEmpty()) { f.delete(); return@dlResp }
-                    // File APK la file zip: bat dau bang "PK"; qua nho = tai hong
-                    val head = f.inputStream().use { val b = ByteArray(2); it.read(b); b }
-                    if (f.length() < 1_000_000 || head[0] != 'P'.code.toByte() || head[1] != 'K'.code.toByte()) {
-                        err = "File tải về không hợp lệ"; f.delete(); return@dlResp
+
+                    if (err.isNotEmpty()) {
+                        f.delete()
+                    } else {
+                        // File APK la file zip: bat dau bang "PK"; qua nho / sai kich thuoc = tai hong
+                        val head = f.inputStream().use { val b = ByteArray(2); it.read(b); b }
+                        if (f.length() < 1_000_000 || (total > 0 && f.length() != total) ||
+                            head[0] != 'P'.code.toByte() || head[1] != 'K'.code.toByte()
+                        ) {
+                            err = "File tải về không hợp lệ"
+                            f.delete()
+                        } else {
+                            out = f
+                        }
                     }
-                    out = f
                 }
             } catch (e: Throwable) {
                 err = "Tải thất bại, kiểm tra mạng"
@@ -167,6 +230,39 @@ object Updater {
             val res = out
             ui.post { onDone(res, err) }
         }.start()
+    }
+
+    /** Tai doan [a..b] cua file ve dung vi tri; loi mang thi thu lai tu cho dang do (toi da 3 lan). Tra "" neu xong. */
+    private fun fetchRange(dl: OkHttpClient, url: String, f: File, a: Long, b: Long, got: AtomicLong): String {
+        var pos = a
+        var tries = 0
+        while (pos <= b && !cancelled) {
+            try {
+                val rq = Request.Builder().url(url).header("Range", "bytes=$pos-$b").header("User-Agent", UA).build()
+                dl.newCall(rq).execute().use { r ->
+                    if (r.code != 206) throw java.io.IOException("HTTP ${r.code}")
+                    val body = r.body ?: throw java.io.IOException("no body")
+                    RandomAccessFile(f, "rw").use { raf ->
+                        raf.seek(pos)
+                        body.byteStream().use { inp ->
+                            val buf = ByteArray(256 * 1024)
+                            while (pos <= b) {
+                                if (cancelled) return@use
+                                val n = inp.read(buf)
+                                if (n < 0) break
+                                raf.write(buf, 0, n)
+                                pos += n
+                                got.addAndGet(n.toLong())
+                            }
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                if (++tries > 3) return "Tải thất bại, kiểm tra mạng"
+                try { Thread.sleep(600) } catch (ie: InterruptedException) {}
+            }
+        }
+        return if (cancelled) "Đã hủy" else ""
     }
 
     /** Mo trinh cai dat cua Android. Du lieu (Yeu thich, backup) duoc giu vi cung applicationId + cung khoa ky. */

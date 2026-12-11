@@ -392,7 +392,12 @@ class MainActivity : Activity(), IframeHost {
         setContentView(root)
         hideSystemBars()
         Updater.cleanup(this)
-        root.postDelayed({ checkUpdate(false) }, 8000)   // kiem tra ban moi sau khi app on dinh
+        root.postDelayed(object : Runnable {   // kiem tra ban moi luc mo app (sau 8 giay), roi lap lai moi 10 phut
+            override fun run() {
+                checkUpdate(false)
+                root.postDelayed(this, 10 * 60 * 1000L)
+            }
+        }, 8000)
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             pop(old, false)
             pop(new, true)
@@ -5427,20 +5432,66 @@ class MainActivity : Activity(), IframeHost {
         }
     }
 
+    private var updateNoticeShowing = false
+    private var updating = false
+
+    /** Thong bao cap nhat: khung DO to, giua man hinh. Nut CAP NHAT o dau (ben trai, duoc chon san), BO QUA ben phai. */
     private fun showUpdateDialog(info: Updater.Info) {
-        if (isFinishing || isDestroyed) return
-        val notes = info.notes.trim().take(400)
-        track(
-            AlertDialog.Builder(this)
-                .setTitle("Có bản mới ${info.tag}")
-                .setMessage("Bạn đang dùng v${Updater.currentName(this)}." + if (notes.isEmpty()) "" else "\n\n$notes")
-                .setPositiveButton("Cập nhật") { _, _ -> startUpdate(info) }
-                .setNegativeButton("Để sau", null)
-                .setNeutralButton("Bỏ qua bản này") { _, _ -> Updater.skipVersion(this, info.minor) }
+        if (isFinishing || isDestroyed || updateNoticeShowing || updating) return
+        updateNoticeShowing = true
+        dialogs++
+        val d = android.app.Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.gravity = Gravity.CENTER_HORIZONTAL
+        card.background = box(0xFFD32F2F.toInt(), 28, 5, Color.WHITE)
+        card.setPadding(p(44), p(36), p(44), p(36))
+
+        fun centered(t: TextView): TextView { t.gravity = Gravity.CENTER; return t }
+        card.addView(centered(lbl("CÓ BẢN CẬP NHẬT MỚI", 46, Color.WHITE, true)), lin(-1, -2))
+        card.addView(
+            centered(lbl("${info.tag}   (đang dùng v${Updater.currentName(this)})", 30, 0xFFFFE3E3.toInt(), true)),
+            lin(-1, -2, t = 10)
         )
+        val notes = info.notes.trim().replace("\n", " ").take(140)
+        if (notes.isNotEmpty()) card.addView(centered(lbl(notes, 22, 0xFFFFD0D0.toInt(), false, 3)), lin(-1, -2, t = 10))
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        fun bigBtn(text: String, textColor: Int, normal: Int, focus: Int, ring: Int, act: () -> Unit): TextView {
+            val b = lbl(text, 34, textColor, true)
+            b.gravity = Gravity.CENTER
+            focusable(b, box(normal, 20, 3, Color.WHITE), box(focus, 20, 8, ring))
+            b.setOnClickListener { act() }
+            return b
+        }
+        val upd = bigBtn("CẬP NHẬT", 0xFFD32F2F.toInt(), Color.WHITE, 0xFFFFEB3B.toInt(), Color.BLACK) {
+            d.dismiss()
+            startUpdate(info)
+        }
+        val skip = bigBtn("BỎ QUA", Color.WHITE, 0xFF8E0000.toInt(), 0xFF5A0000.toInt(), Color.WHITE) {
+            Updater.skipVersion(this, info.minor)
+            d.dismiss()
+        }
+        row.addView(upd, lin(0, p(84), 1f, r = 14))
+        row.addView(skip, lin(0, p(84), 1f))
+        card.addView(row, lin(-1, -2, t = 26))
+
+        d.setContentView(card)
+        d.setOnDismissListener { dialogs--; updateNoticeShowing = false }
+        d.setCancelable(true)   // BACK = dong tam (se nhac lai o lan kiem tra sau)
+        d.window?.let { w ->
+            w.setBackgroundDrawableResource(android.R.color.transparent)
+            w.setDimAmount(0.75f)
+            w.setGravity(Gravity.CENTER)
+            w.setLayout((resources.displayMetrics.widthPixels * 0.62f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        d.show()
+        upd.post { upd.requestFocus() }
     }
 
-    /** Tai APK trong app (co thanh phan tram) roi mo trinh cai dat cua Android. */
+    /** Tai APK trong app (nhanh: 4 luong song song, tam dung video luc tai) roi mo trinh cai dat cua Android. */
     private fun startUpdate(info: Updater.Info) {
         val url = info.apkUrl
         if (url == null) {   // release khong co file .apk -> mo trang release de tai tay
@@ -5459,6 +5510,13 @@ class MainActivity : Activity(), IframeHost {
             )
             return
         }
+        updating = true
+        // Dang phat video/nhac thi tam dung de nhuong bang thong cho viec tai (video chiem het mang -> tai rat lau)
+        try { core?.controller?.tvBackground() } catch (e: Throwable) {}
+        fun endUpdate() {
+            updating = false
+            try { core?.controller?.tvForeground() } catch (e: Throwable) {}
+        }
         val t0 = SystemClock.elapsedRealtime()
         val dlg = track(
             AlertDialog.Builder(this)
@@ -5467,7 +5525,7 @@ class MainActivity : Activity(), IframeHost {
                 .setCancelable(false)
                 .setNegativeButton("Hủy", null)
         )
-        // Bo qua cu bam OK con dang giu tu hop thoai "Co ban moi" (remote) -> khong tu huy luc vua mo
+        // Bo qua cu bam OK con dang giu tu hop thoai truoc (remote) -> khong tu huy luc vua mo
         dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
             if (SystemClock.elapsedRealtime() - t0 > 2500) Updater.cancelDownload()
         }
@@ -5486,8 +5544,24 @@ class MainActivity : Activity(), IframeHost {
             onProgress = { pct -> if (dlg.isShowing) dlg.setMessage(if (pct >= 0) "Đang tải... $pct%" else "Đang tải...") },
             onDone = { file, err ->
                 if (dlg.isShowing) dlg.dismiss()
-                if (file == null) { if (err != "Đã hủy") fail(err) }
-                else if (!Updater.install(this, file)) fail("Đã tải xong nhưng không mở được trình cài đặt của Android.")
+                endUpdate()
+                if (file == null) {
+                    if (err != "Đã hủy") fail(err)
+                } else {
+                    // Mo bang cai dat cua Android (tre ngan cho hop thoai tai dong han); dong thoi giu 1 hop thoai "Cai dat" de bam lai neu can
+                    root.postDelayed({
+                        if (!Updater.install(this, file)) toast("Không mở được trình cài đặt")
+                    }, 400)
+                    track(
+                        AlertDialog.Builder(this)
+                            .setTitle("Đã tải xong ${info.tag}")
+                            .setMessage("Bảng cài đặt của Android sẽ hiện ra. Nếu không thấy, bấm CÀI ĐẶT.")
+                            .setPositiveButton("CÀI ĐẶT") { _, _ ->
+                                if (!Updater.install(this, file)) fail("Không mở được trình cài đặt của Android.")
+                            }
+                            .setNegativeButton("Đóng", null)
+                    )
+                }
             })
     }
 
@@ -5502,17 +5576,52 @@ class MainActivity : Activity(), IframeHost {
         )
     }
 
+    private var exitNoticeShowing = false
+
+    /** Hoi thoat app: khung DO to giua man hinh. "Ở LẠI" ben trai (chon san), "THOÁT" ben phai. BACK = o lai. */
     private fun confirmExit() {
-        val d = track(
-            AlertDialog.Builder(this)
-                .setTitle("Thoát Youtube Player?")
-                .setPositiveButton("Ở lại", null)
-                .setNegativeButton("Thoát") { _, _ ->
-                    stopService(Intent(this, KaraokeService::class.java))
-                    finishAndRemoveTask()
-                }
-        )
-        d.getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+        if (exitNoticeShowing || isFinishing || isDestroyed) return
+        exitNoticeShowing = true
+        dialogs++
+        val d = android.app.Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.gravity = Gravity.CENTER_HORIZONTAL
+        card.background = box(0xFFD32F2F.toInt(), 28, 5, Color.WHITE)
+        card.setPadding(p(44), p(36), p(44), p(36))
+        fun centered(t: TextView): TextView { t.gravity = Gravity.CENTER; return t }
+        card.addView(centered(lbl("THOÁT YOUTUBE PLAYER?", 46, Color.WHITE, true)), lin(-1, -2))
+        card.addView(centered(lbl("Nhạc / video đang phát sẽ dừng lại", 28, 0xFFFFE3E3.toInt(), true)), lin(-1, -2, t = 10))
+        fun bigBtn(text: String, textColor: Int, normal: Int, focus: Int, ring: Int, act: () -> Unit): TextView {
+            val b = lbl(text, 36, textColor, true)
+            b.gravity = Gravity.CENTER
+            focusable(b, box(normal, 20, 3, Color.WHITE), box(focus, 20, 8, ring))
+            b.setOnClickListener { act() }
+            return b
+        }
+        val stay = bigBtn("Ở LẠI", 0xFFD32F2F.toInt(), Color.WHITE, 0xFFFFEB3B.toInt(), Color.BLACK) { d.dismiss() }
+        val quit = bigBtn("THOÁT", Color.WHITE, 0xFF8E0000.toInt(), 0xFF5A0000.toInt(), Color.WHITE) {
+            d.dismiss()
+            stopService(Intent(this, KaraokeService::class.java))
+            finishAndRemoveTask()
+        }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.addView(stay, lin(0, p(90), 1f, r = 14))
+        row.addView(quit, lin(0, p(90), 1f))
+        card.addView(row, lin(-1, -2, t = 26))
+        d.setContentView(card)
+        d.setOnDismissListener { dialogs--; exitNoticeShowing = false }
+        d.setCancelable(true)
+        d.window?.let { w ->
+            w.setBackgroundDrawableResource(android.R.color.transparent)
+            w.setDimAmount(0.75f)
+            w.setGravity(Gravity.CENTER)
+            w.setLayout((resources.displayMetrics.widthPixels * 0.62f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        d.show()
+        stay.post { stay.requestFocus() }
     }
 
     override fun onBackPressed() {
@@ -5555,9 +5664,8 @@ class MainActivity : Activity(), IframeHost {
 
     /** Focus roi khoi o tim kiem / cac hang goi y (vd xuong luoi ket qua) thi dong bang goi y. */
     private fun onFocusMoved(n: View?) {
-        if (ytMode) return   // che do YOUTUBE: bang goi y chi dong khi chon 1 muc hoac bam BACK
         if (!suggestVisible || n == null) return
-        if (n === searchEt || n === editBox || n.parent === suggestBox || n.tag == "sugg") return
+        if (n === searchEt || n === editBox || n.parent === suggestBox || n.tag == "sugg" || isInSuggest(n)) return
         val bi = barFocus.indexOf(n)
         if (bi in 1..3) return // o tim kiem, nut XOA, nut TIM
         hideSuggest()
