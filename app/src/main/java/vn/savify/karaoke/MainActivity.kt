@@ -6799,6 +6799,29 @@ class MainActivity : Activity(), IframeHost {
             if (on) focusRow = r
         }
         opt("🎤", "MUSIC, KARAOKE", "Nghe nhạc, hát karaoke, hàng đợi", false)
+        // Che do 3: ban sao nguyen si cua S-Karaoke (package vn.savify.skaraoke), mo thanh man hinh rieng; BACK/Thoat de quay ve day
+        run {
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(p(18), 0, p(18), 0)
+            focusable(r, box(PANEL2, 22, 2, BORDER), box(FOCUS, 22, 3, CYAN))
+            r.addView(lbl("🎶", 30, Color.WHITE, true), lin(-2, -2))
+            val tc = LinearLayout(this)
+            tc.orientation = LinearLayout.VERTICAL
+            tc.addView(lbl("KARAOKE", 22, TXT, true, 1), lin(-1, -2))
+            tc.addView(lbl("S-Karaoke gốc, điều khiển bằng điện thoại", 16, MUTED, false, 1), lin(-1, -2, t = 2))
+            r.addView(tc, lin(0, -2, 1f, l = 14))
+            r.setOnClickListener {
+                dlg?.dismiss()
+                try {
+                    startActivity(Intent(this, vn.savify.skaraoke.MainActivity::class.java))
+                } catch (e: Throwable) {
+                    toast("Không mở được chế độ KARAOKE")
+                }
+            }
+            body.addView(r, lin(-1, p(76), t = 10))
+        }
         opt("▶", "YOUTUBE", "Xem video kiểu YouTube", true)
         val d = showSheet(body, 520)
         dlg = d

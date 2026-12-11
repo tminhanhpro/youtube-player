@@ -65,5 +65,26 @@
             android:name=".KaraokeService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- ===== Che do KARAOKE: ban sao nguyen si cua s-karaoke (package vn.savify.skaraoke), chay nhu man hinh rieng ===== -->
+        <activity
+            android:name="vn.savify.skaraoke.MainActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize|uiMode" />
+
+        <activity
+            android:name="vn.savify.skaraoke.CrashActivity"
+            android:exported="false"
+            android:process=":skcrash"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <service
+            android:name="vn.savify.skaraoke.KaraokeService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

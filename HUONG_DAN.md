@@ -212,7 +212,9 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 - Nút **Profile** nằm ngay bên phải biểu tượng wifi. Chưa có profile: bấm để tạo (tên + mật khẩu + chọn 1 trong 10 biểu tượng). Đã có: xổ xuống danh sách để chọn, dưới cùng có nút **＋ Tạo profile mới**, **Đăng nhập hồ sơ khác**, **Mã khôi phục & đồng bộ**, **Sửa / xoá**.
 - Mỗi profile có riêng: Yêu thích, Kênh đăng ký, Danh sách phát, Lịch sử nghe, Đã phát, gợi ý tìm kiếm, thể loại, chip Tìm nhanh, mục chặn gợi ý và mã khôi phục. Cài đặt chung của TV (giao diện, chất lượng, mạng) không đổi theo profile.
 - Profile đầu tiên nhận luôn dữ liệu đang có trên TV (không mất gì). Đổi profile trên cùng TV không hỏi mật khẩu.
+- **Tuỳ chỉnh mã**: trong Profile > Mã khôi phục & đồng bộ > ✏ Tuỳ chỉnh mã, đổi mã tự tạo thành mã dễ nhớ (6–20 chữ/số, không dấu, không được trùng). Đổi thật trên máy chủ: dữ liệu + hồ sơ chuyển sang mã mới, TV nào còn dùng mã cũ tự chuyển theo; app TV (Tizen) và app Android dùng chung 1 file `supabase_sync.sql` nên đổi ở máy nào cũng khớp.
+- **Tự động đồng bộ**: mặc định mỗi 1 phút (đổi ở Cài đặt > "Tự đồng bộ mỗi": 30 giây / 1 / 2 / 5 / 10 / 30 phút). Sửa dữ liệu trên TV thì vẫn tự đẩy lên sau vài giây.
 - TV mới: **Đăng nhập** bằng tên + mật khẩu, hoặc **Nhập mã khôi phục** (tự vào hồ sơ, không cần tên + mật khẩu). Tên profile không được trùng với ai khác; mật khẩu chỉ để tránh trùng hồ sơ nên không cần phức tạp.
-- Cài đặt Supabase: chạy file `supabase_sync.sql` (chạy lại bản cũ vẫn an toàn), điền URL + ANON KEY: Tizen ở `js/syncconfig.js`, Android ở `SyncConfig.kt` (cả hai app phải điền giống nhau).
+- Cài đặt Supabase: chạy file `supabase_sync.sql` (1 file dùng chung cho cả app TV và app Android; chạy lại trên bản cũ của app nào cũng an toàn, tự nâng cấp dữ liệu đổi mã cũ), điền URL + ANON KEY: Tizen ở `js/syncconfig.js`, Android ở `SyncConfig.kt` (cả hai app phải điền giống nhau).
 - Đồng bộ tự chạy khi mở app, sau mỗi thay đổi (vài giây) và 3 phút/lần. Chưa đồng bộ: cài đặt chung của TV, hàng đợi đang phát.
 - Đổi profile trên TV Samsung sẽ nạp lại app (nhạc đang phát sẽ dừng); trên Android TV nhạc vẫn tiếp tục.
