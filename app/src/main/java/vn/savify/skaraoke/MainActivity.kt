@@ -63,6 +63,9 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var qrBtn: ImageView
     private lateinit var qrWrap: FrameLayout
     private lateinit var qrMsg: TextView
+    private lateinit var connectHint: TextView
+    /** true khi da co remote ket noi it nhat 1 lan trong lan mo app nay: tu do khong hien lai huong dan (ke ca khi dien thoai tat man hinh/mat ket noi). */
+    private var remoteEverConnected = false
     private lateinit var overlay: LinearLayout
     private lateinit var bigQr: ImageView
     private lateinit var bigText: TextView
@@ -368,6 +371,24 @@ class MainActivity : Activity(), IframeHost {
         mlp.rightMargin = safeX
         root.addView(qrMsg, mlp)
 
+        // Thong bao huong dan ket noi: hien khi dang phat bai ma chua co remote dien thoai nao ket noi.
+        // Hop chu nhat do (nen do trong suot 50%) nam giua man hinh, lech len tren de loi bai hat van thay ro.
+        connectHint = TextView(this)
+        connectHint.setTextColor(Color.WHITE)
+        connectHint.textSize = 24f
+        connectHint.typeface = Typeface.DEFAULT_BOLD
+        connectHint.gravity = Gravity.CENTER
+        connectHint.setShadowLayer(6f, 0f, 2f, Color.BLACK)
+        val chBg = GradientDrawable()
+        chBg.setColor(0x80FF0000.toInt())   // do, alpha 50%
+        chBg.cornerRadius = dp(10).toFloat()
+        connectHint.background = chBg
+        connectHint.setPadding(dp(28), dp(18), dp(28), dp(18))
+        connectHint.visibility = View.GONE
+        val hlp = FrameLayout.LayoutParams((dm.widthPixels * 0.62f).toInt(), -2, Gravity.CENTER)
+        hlp.bottomMargin = (dm.heightPixels * 0.30f).toInt()   // day tam hop len ~15% chieu cao man hinh
+        root.addView(connectHint, hlp)
+
         // enlarged QR overlay
         overlay = LinearLayout(this)
         overlay.orientation = LinearLayout.VERTICAL
@@ -663,9 +684,26 @@ class MainActivity : Activity(), IframeHost {
         return Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
     }
 
+    /** Hien huong dan ket noi khi dang phat bai ma CHUA TUNG co remote nao ket noi trong lan mo app nay (remote goi /api/state moi ~vai giay). */
+    private fun updateConnectHint(c: Core) {
+        val now = System.currentTimeMillis()
+        val playing = lastUi.state == PState.PLAYING || lastUi.state == PState.PAUSED
+        if (now - c.server.lastRemoteSeen < 10_000) remoteEverConnected = true
+        val show = playing && !remoteEverConnected && c.ip.value != null &&
+            overlay.visibility != View.VISIBLE && lastUi.message != "net"
+        if (show) {
+            connectHint.text = if (vi())
+                "Mời bấm OK trên Điều Khiển và quét mã QR để kết nối và thêm bài hát từ điện thoại hoặc máy tính bảng. Nhiều người có thể kết nối cùng một lúc"
+            else
+                "Press OK on the remote and scan the QR code to connect and add songs from your phone or tablet. Multiple people can connect at the same time"
+        }
+        connectHint.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
     private fun updateQr(c: Core) {
         val ip = c.ip.value
         val now = System.currentTimeMillis()
+        updateConnectHint(c)
         if (overlayUntil != 0L && now > overlayUntil) hideOverlay()
 
         bigCap.text = if (vi()) "Mời quét mã QR để thêm bài" else "Scan the QR code to add songs"
@@ -690,6 +728,7 @@ class MainActivity : Activity(), IframeHost {
     private fun toggleOverlay() {
         if (overlay.visibility == View.VISIBLE) hideOverlay() else {
             overlay.visibility = View.VISIBLE
+            connectHint.visibility = View.GONE
             overlayUntil = System.currentTimeMillis() + 15_000
             bClose.requestFocus()
         }
