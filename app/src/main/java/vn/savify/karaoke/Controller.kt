@@ -930,6 +930,7 @@ class Controller(
         sources = emptyList()
         srcIdx = 0
         if (lastItemId != item.itemId) {
+            if (tone != 0) { tone = 0; applyTone() }   // bai moi: ve tone goc
             lastItemId = item.itemId
             reresolved = false
             stallRetries = 0
@@ -1260,6 +1261,27 @@ class Controller(
 
     // ------------------------------------------------------------------ snapshot / persistence
 
+
+    // ---- Doi tong (tone): nang/ha cao do bai dang phat theo nua cung, -6..+6; toc do giu nguyen. Chi ExoPlayer (iframe khong ho tro). ----
+    @Volatile var tone = 0
+        private set
+
+    fun toneSupported(): Boolean = !usingIframe
+
+    /** @return false neu bai dang phat bang trinh phat du phong (iframe) nen khong doi duoc tone. */
+    fun setTone(n: Int): Boolean {
+        if (usingIframe) return false
+        tone = n.coerceIn(-6, 6)
+        applyTone()
+        publish()
+        return true
+    }
+
+    private fun applyTone() {
+        val pitch = Math.pow(2.0, tone / 12.0).toFloat()
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(1f, pitch)
+    }
+
     fun snapshot(): JSONObject {
         val o = JSONObject()
         o.put("version", 1)
@@ -1284,6 +1306,8 @@ class Controller(
         o.put("queue", arr)
         o.put("nextUp", queue.firstOrNull()?.toJson() ?: JSONObject.NULL)
         o.put("volume", volume)
+        o.put("tone", tone)
+        o.put("toneOk", !usingIframe)
         o.put("tvSearch", searchJson())
         o.put("karaoke", karaoke.value)
         o.put("favVer", favVersion)

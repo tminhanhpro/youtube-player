@@ -188,6 +188,11 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var nextTv: TextView
     private var nextAnim: android.animation.ValueAnimator? = null
     private var nextShownText = ""
+    private lateinit var nextCard: LinearLayout       // thumbnail bai ke tiep (goc phai duoi) khi sap het bai
+    private lateinit var nextCardImg: ImageView
+    private lateinit var nextCardTitle: TextView
+    private lateinit var nextCardLabel: TextView
+    private var nextCardId = ""
     private lateinit var volBox: LinearLayout
     private lateinit var volText: TextView
     private lateinit var volBar: android.widget.ProgressBar
@@ -392,6 +397,7 @@ class MainActivity : Activity(), IframeHost {
         setContentView(root)
         hideSystemBars()
         Updater.cleanup(this)
+        Updater.resetSkip(this)   // "Bo qua" chi co hieu luc trong lan mo app do; mo lai app la thong bao lai
         root.postDelayed(object : Runnable {   // kiem tra ban moi luc mo app (sau 8 giay), roi lap lai moi 10 phut
             override fun run() {
                 checkUpdate(false)
@@ -769,6 +775,38 @@ class MainActivity : Activity(), IframeHost {
         nextTv.isFocusable = false
         nextBar.addView(nextTv, FrameLayout.LayoutParams(-2, -1))
         root.addView(nextBar, FrameLayout.LayoutParams(-1, p(72), Gravity.TOP))
+
+        // Thumbnail bai ke tiep o goc phai duoi (giong YouTube): hien cung luc voi dai chu chay khi con <= 20 giay
+        nextCard = LinearLayout(this)
+        nextCard.orientation = LinearLayout.VERTICAL
+        nextCard.setPadding(p(8), p(8), p(8), p(10))
+        nextCard.background = box(0x80000000.toInt(), 14, 0, 0)   // ban trong suot: noi tren hinh bai dang phat
+        nextCard.elevation = p(12).toFloat()
+        nextCard.isFocusable = false
+        nextCard.visibility = View.GONE
+        nextCardLabel = lbl("BÀI TIẾP THEO", 15, 0xFFFFF176.toInt(), true, 1)
+        nextCardLabel.isFocusable = false
+        nextCard.addView(nextCardLabel, LinearLayout.LayoutParams(-1, -2))
+        nextCardImg = ImageView(this)
+        nextCardImg.scaleType = ImageView.ScaleType.CENTER_CROP
+        nextCardImg.setBackgroundColor(0xFF202020.toInt())
+        nextCardImg.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, p(10).toFloat()) }
+        }
+        nextCardImg.clipToOutline = true
+        val ncw = p(320)
+        val nclp = LinearLayout.LayoutParams(ncw, ncw * 9 / 16)
+        nclp.topMargin = p(6)
+        nextCard.addView(nextCardImg, nclp)
+        nextCardTitle = lbl("", 18, Color.WHITE, true, 2)
+        nextCardTitle.isFocusable = false
+        val ntlp = LinearLayout.LayoutParams(ncw, -2)
+        ntlp.topMargin = p(6)
+        nextCard.addView(nextCardTitle, ntlp)
+        val ncl = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END)
+        ncl.rightMargin = p(28)
+        ncl.bottomMargin = p(28)
+        root.addView(nextCard, ncl)
 
         volBox = LinearLayout(this)
         volBox.orientation = LinearLayout.VERTICAL
@@ -3601,13 +3639,32 @@ class MainActivity : Activity(), IframeHost {
         }
     }
 
-    /** Con <= 20 giay la het bai (va co bai ke tiep trong hang doi): hien chu chay "Bai tiep theo: ...". */
+    private fun updateNextCard(next: QueueItem?) {
+        if (next == null) {
+            if (nextCard.visibility != View.GONE) nextCard.visibility = View.GONE
+            return
+        }
+        if (next.videoId != nextCardId) {
+            nextCardId = next.videoId
+            Img.load(nextCardImg, next.thumbnailUrl)
+        }
+        nextCardTitle.text = next.title
+        if (nextCard.visibility != View.VISIBLE) {
+            nextCard.alpha = 0f
+            nextCard.translationX = p(56).toFloat()
+            nextCard.visibility = View.VISIBLE
+            nextCard.animate().alpha(1f).translationX(0f).setDuration(400).start()
+        }
+    }
+
+    /** Con <= 20 giay la het bai (va co bai ke tiep trong hang doi): hien chu chay "Bai tiep theo: ..." + thumbnail goc phai duoi. */
     private fun updateNextBanner(c: Core, pg: LongArray) {
         val st = lastUi.state
         val remain = pg[1] - pg[0]
         val next = c.controller.peekNextItem()
         val show = (st == PState.PLAYING || st == PState.PAUSED) && next != null &&
             pg[1] > 40_000L && remain in 1L..20_000L
+        updateNextCard(if (show) next else null)
         if (!show) {
             if (nextBar.visibility != View.GONE) {
                 nextAnim?.cancel(); nextAnim = null
@@ -6814,6 +6871,8 @@ class MainActivity : Activity(), IframeHost {
             r.addView(tc, lin(0, -2, 1f, l = 14))
             r.setOnClickListener {
                 dlg?.dismiss()
+                // Sang KARAOKE: nhac cua 2 che do kia (MUSIC,KARAOKE va YOUTUBE) ngung han, KARAOKE tu phat bai cua no
+                try { core?.controller?.pause() } catch (e: Throwable) { }
                 try {
                     startActivity(Intent(this, vn.savify.skaraoke.MainActivity::class.java))
                 } catch (e: Throwable) {

@@ -27,7 +27,7 @@
       fallback_hint: 'Playing via fallback player, ads may appear',
       net_wait: 'The TV lost its network. Waiting…', halted: 'Several songs failed in a row. Pick a song to continue.',
       invalid_url: 'Paste a valid YouTube video link', source: 'Search source', yt_src: 'YouTube',
-      volume_slider: 'TV volume', res_play: 'Video quality on TV', l_play: 'Play', l_pause: 'Pause', l_next: 'Next song', l_replay: 'Replay', l_mic: 'Mic', l_vdown: 'Quieter', l_vup: 'Louder', l_react: 'Cheer', l_link: 'Paste link', text_size: 'Text size', ui_mode: 'Interface style', ui_new: 'New (big, labeled)', ui_old: 'Classic (compact)', theme: 'Display mode', th_auto: 'Auto', th_light: 'Light', th_dark: 'Dark', fs_m: 'Normal', fs_l: 'Large', fs_xl: 'Extra large', hc_mode: 'High contrast', search_by: 'Search by', m_song: 'Song', m_channel: 'Channel', m_lyrics: 'Lyrics', genre: 'Genre', open_channel: 'Open channel (its songs)', yt_channel: 'Channel page on YouTube', filter_label: 'Filter', filter_clear: 'tap to clear', tv: 'TV', backend: 'Player', res: 'Max resolution', queue_full: 'Queue is full',
+      volume_slider: 'TV volume', res_play: 'Video quality on TV', l_play: 'Play', l_pause: 'Pause', l_next: 'Next song', l_replay: 'Replay', l_mic: 'Mic', l_vdown: 'Quieter', l_vup: 'Louder', tone: 'TONE', tone_unsup: 'This song is on the backup player, tone can’t be changed', sung_n: 'Sung {n}×', l_react: 'Cheer', l_link: 'Paste link', text_size: 'Text size', ui_mode: 'Interface style', ui_new: 'New (big, labeled)', ui_old: 'Classic (compact)', theme: 'Display mode', th_auto: 'Auto', th_light: 'Light', th_dark: 'Dark', fs_m: 'Normal', fs_l: 'Large', fs_xl: 'Extra large', hc_mode: 'High contrast', search_by: 'Search by', m_song: 'Song', m_channel: 'Channel', m_lyrics: 'Lyrics', genre: 'Genre', open_channel: 'Open channel (its songs)', yt_channel: 'Channel page on YouTube', filter_label: 'Filter', filter_clear: 'tap to clear', tv: 'TV', backend: 'Player', res: 'Max resolution', queue_full: 'Queue is full',
       donate_text: 'Enjoying the app? Buy me a coffee ☕ Thank you so much! 💙',
       listening: 'Listening…', search_failed: 'Search failed. Try again.',
       link_found: 'YouTube link detected', add_end: 'Add to queue', add_next: 'Play next', link_loading: 'Reading the link…',
@@ -63,7 +63,7 @@
       fallback_hint: 'Đang phát bằng trình phát dự phòng, có thể có quảng cáo',
       net_wait: 'TV mất mạng. Đang chờ…', halted: 'Nhiều bài liên tiếp bị lỗi. Hãy chọn bài khác để tiếp tục.',
       invalid_url: 'Hãy dán link video YouTube hợp lệ', source: 'Nguồn tìm kiếm', yt_src: 'YouTube',
-      volume_slider: 'Âm lượng TV', res_play: 'Chất lượng video trên TV', l_play: 'Phát', l_pause: 'Tạm dừng', l_next: 'Qua bài', l_replay: 'Hát lại', l_mic: 'Mic', l_vdown: 'Nhỏ tiếng', l_vup: 'To tiếng', l_react: 'Cổ vũ', l_link: 'Dán link', text_size: 'Cỡ chữ', ui_mode: 'Kiểu giao diện', ui_new: 'Mới (nút to, có chữ)', ui_old: 'Cũ (gọn)', theme: 'Chế độ hiển thị', th_auto: 'Tự động', th_light: 'Sáng', th_dark: 'Tối', fs_m: 'Vừa', fs_l: 'Lớn', fs_xl: 'Rất lớn', hc_mode: 'Chữ đậm, tương phản cao', search_by: 'Tìm theo', m_song: 'Tên bài', m_channel: 'Kênh', m_lyrics: 'Lời bài hát', genre: 'Thể loại', open_channel: 'Mở kênh (xem bài của kênh)', yt_channel: 'Trang YouTube của kênh', filter_label: 'Đang lọc', filter_clear: 'bấm để bỏ lọc', tv: 'TV', backend: 'Trình phát', res: 'Độ phân giải tối đa', queue_full: 'Danh sách đã đầy',
+      volume_slider: 'Âm lượng TV', res_play: 'Chất lượng video trên TV', l_play: 'Phát', l_pause: 'Tạm dừng', l_next: 'Qua bài', l_replay: 'Hát lại', l_mic: 'Mic', l_vdown: 'Nhỏ tiếng', l_vup: 'To tiếng', tone: 'TONE', tone_unsup: 'Bài này đang phát bằng trình phát dự phòng nên không đổi tone được', sung_n: 'Đã hát {n} lần', l_react: 'Cổ vũ', l_link: 'Dán link', text_size: 'Cỡ chữ', ui_mode: 'Kiểu giao diện', ui_new: 'Mới (nút to, có chữ)', ui_old: 'Cũ (gọn)', theme: 'Chế độ hiển thị', th_auto: 'Tự động', th_light: 'Sáng', th_dark: 'Tối', fs_m: 'Vừa', fs_l: 'Lớn', fs_xl: 'Rất lớn', hc_mode: 'Chữ đậm, tương phản cao', search_by: 'Tìm theo', m_song: 'Tên bài', m_channel: 'Kênh', m_lyrics: 'Lời bài hát', genre: 'Thể loại', open_channel: 'Mở kênh (xem bài của kênh)', yt_channel: 'Trang YouTube của kênh', filter_label: 'Đang lọc', filter_clear: 'bấm để bỏ lọc', tv: 'TV', backend: 'Trình phát', res: 'Độ phân giải tối đa', queue_full: 'Danh sách đã đầy',
       donate_text: 'Thấy app vui thì mời mình ly cà phê nhé ☕ Cảm ơn bạn nhiều lắm! 💙',
       listening: 'Đang nghe…', search_failed: 'Tìm kiếm lỗi. Thử lại nhé.',
       link_found: 'Đã nhận link YouTube', add_end: 'Thêm vào danh sách', add_next: 'Phát tiếp theo', link_loading: 'Đang đọc link…',
@@ -243,12 +243,27 @@
     $('d-karaoke').checked = v; $('y-karaoke').checked = v;
   }
 
+  // ----- Doi tong (tone) bai dang phat: -6..+6 nua cung (chi khi TV phat bang ExoPlayer) -----
+  var toneVal = 0, toneOk = true;
+  function updateTone(s) {
+    toneVal = (typeof s.tone === 'number') ? s.tone : 0;
+    toneOk = s.toneOk !== false;
+    var b = $('b-tone'); if (!b) return;
+    b.textContent = t('tone') + ' ' + (toneVal > 0 ? '+' + toneVal : toneVal);
+    b.classList.toggle('on', toneVal !== 0);
+    ['b-tdown', 'b-tone', 'b-tup'].forEach(function (id) { $(id).disabled = !toneOk; });
+  }
+  function sendTone(body) {
+    api('POST', '/api/player/tone', body).then(function (r) { if (r && r.state) applyState(r.state); })
+      .catch(function (e) { toast(e && e.code === 'TONE_UNSUPPORTED' ? t('tone_unsup') : errText(e)); });
+  }
   function applyState(s) {
     var first = (S === null);
     try { syncKaraoke(s.karaoke); } catch (e) {}
     try { syncFavVer(s.favVer); } catch (e) {}
     try { mirrorTvSearch(s.tvSearch); } catch (e) {}
     S = s;
+    try { updateTone(s); } catch (e) {}
     // counter
     var n = s.queue.length;
     var tq = $('tab-queue');
@@ -280,6 +295,15 @@
     if (np) {
       mini.hidden = false;
       $('mini-title').textContent = np.title;
+      var mf = $('mini-frame');
+      if (mf && mf.dataset.u !== (np.thumbnailUrl || '')) {
+        mf.dataset.u = np.thumbnailUrl || ''; mf.textContent = '';
+        if (np.thumbnailUrl) {
+          var mim = document.createElement('img'); mim.alt = ''; mim.decoding = 'async';
+          mim.addEventListener('error', function () { mim.remove(); });
+          mim.src = np.thumbnailUrl; mf.appendChild(mim);
+        }
+      }
       var rg = $('mini-range');
       rg.disabled = !(s.durationMs > 0);
       $('mini-dur').textContent = fmt(s.durationMs / 1000);
@@ -695,7 +719,49 @@
     return (q + (genre ? ' ' + genre : '')).trim();
   }
   function genreLabel(k) { for (var i = 0; i < GENRES.length; i++) if (GENRES[i].k === k) return GENRES[i][lang] || GENRES[i].vi; return k; }
+  // ----- Thanh chip goi y the loai (kieu karaoke): Tat ca, Da hat, Tone Nam, ... -----
+  var CHIPS = [
+    { k: '', vi: 'Tất cả', en: 'All' }, { k: '__sung', vi: 'Đã hát', en: 'Sung' },
+    { k: 'tone nam', vi: 'Tone Nam', en: 'Male key' }, { k: 'tone nữ', vi: 'Tone Nữ', en: 'Female key' },
+    { k: 'song ca', vi: 'Song Ca', en: 'Duet' }, { k: 'bolero', vi: 'Bolero', en: 'Bolero' }, { k: 'remix', vi: 'Remix', en: 'Remix' },
+    { k: 'nhạc trẻ', vi: 'Nhạc Trẻ', en: 'V-pop' }, { k: 'tiền chiến', vi: 'Tiền Chiến', en: 'Pre-war' }, { k: 'dân ca', vi: 'Dân Ca', en: 'Folk' },
+    { k: 'thánh ca', vi: 'Thánh Ca', en: 'Hymns' }, { k: 'mùa xuân', vi: 'Mùa Xuân', en: 'Spring / Tet' },
+    { k: 'trữ tình', vi: 'Trữ Tình', en: 'Lyrical' }, { k: 'nhạc vàng', vi: 'Nhạc Vàng', en: 'Golden oldies' }, { k: 'ballad', vi: 'Ballad', en: 'Ballad' },
+    { k: 'rumba', vi: 'Rumba', en: 'Rumba' }, { k: 'quê hương', vi: 'Quê Hương', en: 'Homeland' }, { k: 'cách mạng', vi: 'Cách Mạng', en: 'Revolutionary' },
+    { k: 'thiếu nhi', vi: 'Thiếu Nhi', en: 'Kids' }, { k: 'cải lương', vi: 'Cải Lương', en: 'Cai luong' }, { k: 'giáng sinh', vi: 'Giáng Sinh', en: 'Christmas' },
+    { k: 'nhạc Hoa', vi: 'Nhạc Hoa', en: 'Chinese' }, { k: 'nhạc Hàn', vi: 'Nhạc Hàn', en: 'K-pop' }, { k: 'tiếng Anh', vi: 'Nhạc Anh', en: 'English' },
+    { k: 'nhạc sống', vi: 'Nhạc Sống', en: 'Live band' }, { k: 'EDM', vi: 'EDM', en: 'EDM' }
+  ];
+  var sungMode = false, sungPending = false;
+  function fold(s) {
+    s = String(s || '').toLowerCase();
+    try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+    return s.replace(/đ/g, 'd');
+  }
+  function renderChipbar() {
+    var box = $('chipbar'); if (!box) return;
+    box.textContent = '';
+    var onBtn = null;
+    CHIPS.forEach(function (c) {
+      var on = c.k === '__sung' ? sungMode : (!sungMode && genre === c.k);
+      var b = el('button', 'cchip' + (on ? ' on' : ''), c[lang] || c.vi);
+      b.type = 'button';
+      b.addEventListener('click', function () { pickChip(c.k); });
+      box.appendChild(b);
+      if (on) onBtn = b;
+    });
+    if (onBtn) box.scrollLeft = Math.max(0, onBtn.offsetLeft - box.clientWidth / 2 + onBtn.offsetWidth / 2);
+  }
+  function pickChip(k) {
+    if (k === '__sung') { sungMode = true; sungPending = true; genre = ''; pref('genre', ''); }
+    else { sungMode = false; genre = k; pref('genre', k); }
+    renderFilterChips(); updateFilterUi();
+    closeAll(); clearTimeout(debounce); showTab('search');
+    try { $('view-search').parentNode.scrollTop = 0; } catch (e) {}
+    doSearch($('q').value, true); renderRecent();
+  }
   function renderFilterChips() {
+    renderChipbar();
     var mb = $('y-modes'); mb.textContent = '';
     MODES.forEach(function (m) {
       var b = el('button', searchMode === m.k ? 'on' : null, t(m.l));
@@ -706,7 +772,7 @@
     GENRES.forEach(function (g) {
       var b = el('button', genre === g.k ? 'on' : null, g[lang] || g.vi);
       b.addEventListener('click', function () {
-        genre = g.k; pref('genre', g.k); renderFilterChips(); updateFilterUi();
+        sungMode = false; genre = g.k; pref('genre', g.k); renderFilterChips(); updateFilterUi();
         closeAll(); clearTimeout(debounce); showTab('search');
         try { $('view-search').parentNode.scrollTop = 0; } catch (e) {}
         doSearch($('q').value, true); renderRecent();
@@ -731,12 +797,12 @@
     debounce = setTimeout(function () { showTab('search'); doSearch($('q').value, true); renderRecent(); }, 400);
   }
   function clearFilters() {
-    searchMode = 'song'; genre = ''; pref('smode', 'song'); pref('genre', '');
+    sungMode = false; searchMode = 'song'; genre = ''; pref('smode', 'song'); pref('genre', '');
     renderFilterChips(); filterChanged();
   }
   function searchChannel(name) {
     if (!name) return;
-    searchMode = 'channel'; genre = ''; pref('smode', 'channel'); pref('genre', '');
+    sungMode = false; searchMode = 'channel'; genre = ''; pref('smode', 'channel'); pref('genre', '');
     $('q').value = name; renderFilterChips(); onInput(true);
   }
   function openChannel(it) {
@@ -800,8 +866,30 @@
     });
   }
 
+  function showSung(q) {
+    var my = ++reqId; loading = false; hasMore = false; results = []; curQuery = '__sung'; curRaw = q;
+    $('results').textContent = ''; $('results-status').textContent = t('loading');
+    api('GET', '/api/sung').then(function (r) {
+      if (my !== reqId) return;
+      sungPending = false;
+      $('results-status').textContent = '';
+      var nq = fold(q), n = 0;
+      (r.results || []).forEach(function (it) {
+        if (nq && fold(it.title + ' ' + it.channel).indexOf(nq) < 0) return;
+        results.push(it); n++;
+        appendResult(it);
+        var li = $('results').lastChild, sub = li && li.querySelector ? li.querySelector('.sub') : null;
+        if (sub && it.count) sub.textContent = (it.channel ? it.channel + ' · ' : '') + t('sung_n').replace('{n}', it.count);
+      });
+      if (!n) $('results-status').textContent = t('no_results');
+    }).catch(function (e) {
+      if (my !== reqId) return;
+      $('results-status').textContent = errText(e);
+    });
+  }
   function doSearch(q, reset) {
     q = q.trim();
+    if (sungMode && !(q && ytLink(q))) { showSung(q); return; }
     var isPl = q.indexOf('pl:') === 0;
     if (q && reset && !isPl && ytLink(q)) { showLinkCard(q); return; }
     var eq = isPl ? q : effQuery(q);
@@ -957,6 +1045,7 @@
   }
 
   function showTab(name) {
+    document.body.setAttribute('data-tab', name);
     ['search', 'queue', 'favs'].forEach(function (n) {
       $('view-' + n).hidden = (n !== name);
       $('tab-' + n).classList.toggle('active', n === name);
@@ -1267,6 +1356,9 @@
     $('tab-search').addEventListener('click', function () { showTab('search'); });
     $('tab-queue').addEventListener('click', function () { showTab('queue'); });
     $('tab-favs').addEventListener('click', function () { showTab('favs'); });
+    $('b-tdown').addEventListener('click', function () { if (toneVal > -6) sendTone({ delta: -1 }); });
+    $('b-tup').addEventListener('click', function () { if (toneVal < 6) sendTone({ delta: 1 }); });
+    $('b-tone').addEventListener('click', function () { sendTone({ level: 0 }); });
 
     $('btn-menu').addEventListener('click', function () { fillInfo(); openSheet('drawer'); });
     $('btn-yt').addEventListener('click', function () { openSheet('sheet-yt'); });

@@ -301,6 +301,14 @@ class KaraokeServer(
                         ctl.noteActor(dev)
                         ctl.seekTo(if (b.has("positionMs")) b.optLong("positionMs") else null, b.optLong("deltaMs", 0L))
                     }
+                    "tone" -> {
+                        val ok = ctl.onMain {
+                            ctl.noteActor(dev)
+                            if (b.has("level")) ctl.setTone(b.optInt("level"))
+                            else ctl.setTone(ctl.tone + b.optInt("delta", 0).coerceIn(-12, 12))
+                        }
+                        if (!ok) throw ApiError(409, "TONE_UNSUPPORTED", "Tone unsupported on fallback player")
+                    }
                     "volume" -> vol = ctl.onMain {
                         if (b.has("level")) ctl.setVolumeAbs(b.optInt("level"))
                         else ctl.changeVolume(b.optInt("delta", 0).coerceIn(-100, 100))
@@ -310,6 +318,48 @@ class KaraokeServer(
                 val o = JSONObject().put("state", snapshot())
                 if (vol != null) o.put("level", vol)
                 return json(o)
+            }
+
+            // ---- Yeu thich + lich su "bai hay hat" RIENG cua che do KARAOKE (luu tren TV theo tai khoan, dong bo cloud) ----
+            method == Method.GET && p0 == "kdata" -> return json(kdata())
+
+            method == Method.POST && p0 == "kfav" && p1 == null -> {
+                val b = body(s)
+                val id = Util.parseVideoId(b.optString("videoId", ""))
+                    ?: throw ApiError(400, "INVALID_URL", "Bad video id")
+                vn.savify.karaoke.KData.setFav(
+                    ctx, id, b.optString("title", "").take(500), b.optString("channel", "").take(200),
+                    b.optInt("durationSec", 0), b.optBoolean("on", true)
+                )
+                return json(kdata())
+            }
+
+            method == Method.POST && p0 == "kfav" && p1 == "import" -> {
+                val b = body(s)
+                val a = b.optJSONArray("items") ?: JSONArray()
+                val list = ArrayList<JSONObject>()
+                for (i in 0 until minOf(a.length(), 300)) {
+                    val o = a.optJSONObject(i) ?: continue
+                    val id = Util.parseVideoId(o.optString("videoId", "")) ?: continue
+                    list.add(
+                        JSONObject().put("id", id).put("t", o.optString("title", "").take(500))
+                            .put("c", o.optString("channel", "").take(200)).put("d", o.optInt("durationSec", 0))
+                    )
+                }
+                vn.savify.karaoke.KData.importFavs(ctx, list)
+                return json(kdata())
+            }
+
+            method == Method.DELETE && p0 == "khist" && p1 != null -> {
+                vn.savify.karaoke.KData.removeHist(ctx, p1)
+                return json(kdata())
+            }
+
+            method == Method.POST && p0 == "khist" && p1 == "clear" -> {
+                body(s)
+                vn.savify.karaoke.KData.clearHist(ctx)
+                vn.savify.karaoke.CloudSync.noteKClear()
+                return json(kdata())
             }
 
             method == Method.POST && p0 == "react" -> {
@@ -358,6 +408,27 @@ class KaraokeServer(
             }
         }
         throw ApiError(404, "NOT_FOUND", "Not found")
+    }
+
+    /** Du lieu Yeu thich + lich su hat cua tai khoan dang dung tren TV (cho remote dien thoai). */
+    private fun kdata(): JSONObject {
+        val favs = JSONArray()
+        for (o in vn.savify.karaoke.KData.favs(ctx)) {
+            favs.put(
+                JSONObject().put("videoId", o.optString("id")).put("title", o.optString("t"))
+                    .put("channel", o.optString("c")).put("durationSec", o.optInt("d", 0))
+            )
+        }
+        val hist = JSONArray()
+        for (e in vn.savify.karaoke.KData.hist(ctx, true)) {
+            hist.put(
+                JSONObject().put("videoId", e.i).put("title", e.t).put("channel", e.c)
+                    .put("durationSec", e.d).put("count", e.n).put("last", e.l)
+            )
+        }
+        var who = ""
+        try { who = vn.savify.karaoke.Profiles.active()?.name ?: "" } catch (e: Throwable) { }
+        return JSONObject().put("favs", favs).put("hist", hist).put("profile", who)
     }
 
     private fun norm(x: String): String =

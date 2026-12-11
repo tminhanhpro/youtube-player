@@ -42,6 +42,7 @@ object CloudSync {
     private const val K_HCH = "cs_hch"     // thoi diem xoa het lich su nghe
     private const val K_HCP = "cs_hcp"     // thoi diem xoa het nhat ky Da phat
     private const val K_RM = "cs_rm"
+    private const val K_HCK = "cs_hck"     // thoi diem xoa het lich su karaoke (che do KARAOKE rieng)
 
     val configured: Boolean get() = SyncConfig.URL.startsWith("http") && SyncConfig.ANON_KEY.isNotBlank()
 
@@ -158,7 +159,7 @@ object CloudSync {
     @Volatile var lastOkAt = 0L
     @Volatile var lastError = ""
 
-    private val COLL_OF = mapOf("favs" to "favs", "favpl" to "favpl", "favch" to "chs", "subs" to "chs")
+    private val COLL_OF = mapOf("favs" to "favs", "favpl" to "favpl", "favch" to "chs", "subs" to "chs", "kfavs" to "kfavs", "khist" to "khist")
 
     fun code(): String? = sp?.getString(KEY_CODE, null)?.let { cleanCode(it) }
 
@@ -222,6 +223,8 @@ object CloudSync {
 
     fun noteHistClear() { sp?.edit()?.putLong(K_HCH, System.currentTimeMillis())?.commit(); touch() }
     fun noteLogClear() { sp?.edit()?.putLong(K_HCP, System.currentTimeMillis())?.commit(); touch() }
+    /** Che do KARAOKE vua xoa het lich su hat (KData.clearHist da ghi moc K_HCK) -> day len. */
+    fun noteKClear() { touch() }
 
     // ------------------------------------------------------------------ Doc du lieu cua TV nay
     private fun arr(s: String?): JSONArray = try { JSONArray(s ?: "[]") } catch (e: Exception) { JSONArray() }
@@ -284,7 +287,8 @@ object CloudSync {
         val rj = readMap(p, K_RM)
         val it = rj.keys()
         while (it.hasNext()) { val key = it.next(); rm[key] = rj.optLong(key, 0L) }
-        return SyncCore.Blob(c, p.getLong(K_HCH, 0L), p.getLong(K_HCP, 0L), rm, PlayHistory.syncExport(), PlayLog.syncExport())
+        return SyncCore.Blob(c, p.getLong(K_HCH, 0L), p.getLong(K_HCP, 0L), rm, PlayHistory.syncExport(), PlayLog.syncExport(),
+            KData.syncExport(p), p.getLong(K_HCK, 0L))
     }
 
     // ------------------------------------------------------------------ Ghi du lieu da gop vao TV nay
@@ -302,6 +306,7 @@ object CloudSync {
             when (k) {
                 "favs" -> e.putString("favs", toArr(d, 300).toString())
                 "favpl" -> e.putString("favpl", toArr(d, 300).toString())
+                "kfavs" -> e.putString("kfavs", toArr(d, 300).toString())
                 "chs" -> {
                     val favch = JSONArray()
                     val subs = JSONArray()
@@ -320,6 +325,7 @@ object CloudSync {
         e.commit()
         if (plan.hist) PlayHistory.syncReplace(plan.histLocal)
         if (plan.played) PlayLog.syncReplace(plan.playedLocal)
+        if (plan.khist) KData.syncReplace(p, plan.khistLocal)
         // Ghi nho trang thai sau dong bo: thoi diem tung nhom + dau van tay du lieu hien tai (de lan sau biet nhom nao do nguoi dung sua)
         val ts = JSONObject()
         val hs = JSONObject()
@@ -330,7 +336,7 @@ object CloudSync {
         val rm = JSONObject()
         for ((k, v) in blob.rm) rm.put(k, v)
         p.edit().putString(K_TS, ts.toString()).putString(K_HASH, hs.toString())
-            .putLong(K_HCH, blob.hch).putLong(K_HCP, blob.hcp).putString(K_RM, rm.toString()).commit()
+            .putLong(K_HCH, blob.hch).putLong(K_HCP, blob.hcp).putLong(K_HCK, blob.hck).putString(K_RM, rm.toString()).commit()
         lastApplyAt = System.currentTimeMillis()
         modAt.clear()
         if (plan.pulled) onApplied?.invoke()
@@ -477,7 +483,7 @@ object CloudSync {
             val l = localBlob(p, now)
             val c = HashMap<String, SyncCore.Coll>()
             for ((k, v) in l.c) c[k] = SyncCore.Coll(now, v.d)
-            val m = SyncCore.merge(SyncCore.Blob(c, l.hch, l.hcp, l.rm, l.hist, l.played), null, false, now)
+            val m = SyncCore.merge(SyncCore.Blob(c, l.hch, l.hcp, l.rm, l.hist, l.played, l.khist, l.hck), null, false, now)
             put(code, SyncCore.toJson(m.blob, now))
             apply(p, m.blob, SyncCore.Plan())
             lastOkAt = System.currentTimeMillis(); lastError = ""
@@ -495,12 +501,14 @@ object CloudSync {
             plan.apply.addAll(SyncCore.COLLS)
             plan.hist = true
             plan.played = true
+            plan.khist = true
             plan.pulled = true
             plan.histLocal = r.hist
             plan.playedLocal = r.played
+            plan.khistLocal = r.khist
             val c = HashMap<String, SyncCore.Coll>()
             for (k in SyncCore.COLLS) c[k] = r.c[k] ?: SyncCore.Coll(0L, emptyList())
-            apply(p, SyncCore.Blob(c, r.hch, r.hcp, r.rm, r.hist, r.played), plan)
+            apply(p, SyncCore.Blob(c, r.hch, r.hcp, r.rm, r.hist, r.played, r.khist, r.hck), plan)
             lastOkAt = System.currentTimeMillis(); lastError = ""
         }
     }

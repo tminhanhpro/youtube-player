@@ -85,16 +85,24 @@ object Updater {
         }.start()
     }
 
-    /** Tu kiem tra (goi luc mo app va moi 10 phut): chi bao khi co ban moi va chua bam "Bo qua" ban do. */
+    /** Ban da bam "Bo qua": chi nho trong LAN MO APP NAY (de khong nhac lai moi 10 phut). Mo app lan sau van thong bao. */
+    @Volatile private var skippedMinor = 0
+
+    /** Goi khi mo app (Activity onCreate): xoa "Bo qua" cu de lan mo nay con thong bao ban moi. */
+    fun resetSkip(ctx: Context) {
+        skippedMinor = 0
+        try { ctx.getSharedPreferences("updater", Context.MODE_PRIVATE).edit().remove("skip").apply() } catch (e: Throwable) {}
+    }
+
+    /** Tu kiem tra (goi luc mo app va moi 10 phut): chi bao khi co ban moi va chua bam "Bo qua" ban do trong lan mo app nay. */
     fun autoCheck(ctx: Context, onAvailable: (Info) -> Unit) {
-        val sp = ctx.getSharedPreferences("updater", Context.MODE_PRIVATE)
         check(ctx) { r ->
-            if (r is Result.Available && sp.getInt("skip", 0) != r.info.minor) onAvailable(r.info)
+            if (r is Result.Available && skippedMinor != r.info.minor) onAvailable(r.info)
         }
     }
 
     fun skipVersion(ctx: Context, minor: Int) {
-        ctx.getSharedPreferences("updater", Context.MODE_PRIVATE).edit().putInt("skip", minor).apply()
+        skippedMinor = minor
     }
 
     // ------------------------------------------------------------------ tai + cai dat

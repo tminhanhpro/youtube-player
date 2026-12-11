@@ -315,6 +315,14 @@ class KaraokeServer(
                         ctl.noteActor(dev)
                         ctl.seekTo(if (b.has("positionMs")) b.optLong("positionMs") else null, b.optLong("deltaMs", 0L))
                     }
+                    "tone" -> {
+                        val ok = ctl.onMain {
+                            ctl.noteActor(dev)
+                            if (b.has("level")) ctl.setTone(b.optInt("level"))
+                            else ctl.setTone(ctl.tone + b.optInt("delta", 0).coerceIn(-12, 12))
+                        }
+                        if (!ok) throw ApiError(409, "TONE_UNSUPPORTED", "Tone unsupported on fallback player")
+                    }
                     "volume" -> vol = ctl.onMain {
                         if (b.has("level")) ctl.setVolumeAbs(b.optInt("level"))
                         else ctl.changeVolume(b.optInt("delta", 0).coerceIn(-100, 100))
@@ -352,6 +360,21 @@ class KaraokeServer(
                 val pass = synchronized(this) { if (now - lastMsgAt < 1500) false else { lastMsgAt = now; true } }
                 if (pass) ctl.message((dev ?: "").trim().take(24), text)
                 return json(JSONObject().put("ok", true).put("dropped", !pass))
+            }
+
+            // Chip "Da hat": cac bai da nghe/hat nhieu nhat cua tai khoan (PlayHistory), bai nhieu lan len truoc
+            method == Method.GET && p0 == "sung" -> {
+                val queued = ctl.onMain { ctl.pendingVideoIds() }
+                val arr = JSONArray()
+                for (e in PlayHistory.top(120, 1, emptySet())) {
+                    arr.put(
+                        JSONObject().put("videoId", e.videoId).put("title", e.title).put("channel", e.channel)
+                            .put("thumbnailUrl", Util.thumb(e.videoId)).put("durationSec", e.durationSec)
+                            .put("kind", "video").put("count", e.total)
+                            .put("alreadyQueued", queued.contains(e.videoId))
+                    )
+                }
+                return json(JSONObject().put("results", arr).put("page", 0).put("hasMore", false).put("title", ""))
             }
 
             method == Method.GET && p0 == "cats" -> return catsReply()

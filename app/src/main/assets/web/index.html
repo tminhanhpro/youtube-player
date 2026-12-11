@@ -15,7 +15,7 @@
 <link rel="icon" href="/static/icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 </head>
-<body>
+<body data-tab="search">
 <div id="banner" class="banner" hidden></div>
 
 <header class="appbar">
@@ -60,13 +60,16 @@
 </main>
 
 <div id="mini" class="mini" hidden>
-  <div id="mini-title" class="mini-title"></div>
-  <div class="mini-seek">
-    <button id="mini-back" class="sk" aria-label="-10s">-10s</button>
-    <span id="mini-pos" class="tm">0:00</span>
-    <input id="mini-range" type="range" min="0" max="1000" value="0" aria-label="Seek">
-    <span id="mini-dur" class="tm">0:00</span>
-    <button id="mini-fwd" class="sk" aria-label="+10s">+10s</button>
+  <div id="mini-frame" class="vframe"></div>
+  <div class="mini-body">
+    <div id="mini-title" class="mini-title"></div>
+    <div class="mini-seek">
+      <button id="mini-back" class="sk" aria-label="-10s">-10s</button>
+      <span id="mini-pos" class="tm">0:00</span>
+      <input id="mini-range" type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <span id="mini-dur" class="tm">0:00</span>
+      <button id="mini-fwd" class="sk" aria-label="+10s">+10s</button>
+    </div>
   </div>
 </div>
 
@@ -82,6 +85,11 @@
     <button id="b-mic" aria-label="Mic"><span class="ic"></span><span class="lbl"></span></button>
     <button id="b-react" aria-label="Reactions"><span class="ic"></span><span class="lbl"></span></button>
     <button id="b-add" aria-label="Add link"><span class="ic"></span><span class="lbl"></span></button>
+  </div>
+  <div class="trow tone">
+    <button id="b-tdown" type="button" aria-label="Tone -">− TONE</button>
+    <button id="b-tone" type="button" aria-label="Tone">TONE 0</button>
+    <button id="b-tup" type="button" aria-label="Tone +">TONE +</button>
   </div>
 </footer>
 

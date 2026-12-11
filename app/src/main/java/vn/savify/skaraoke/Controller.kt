@@ -49,7 +49,10 @@ data class UiState(
     val nextText: String? = null,
     val iframe: Boolean = false,
     val noCurrent: Boolean = true,
-    val message: String? = null
+    val message: String? = null,
+    /** Bai ke tiep (de TV hien thumbnail goc phai duoi khi sap het bai). */
+    val nextId: String? = null,
+    val nextTitle: String? = null
 )
 
 /**
@@ -178,10 +181,36 @@ class Controller(
         })
     }
 
+    /** Man hinh chao (hinh nen + loi moi quet ma) giu 3 giay roi nhac moi tu phat. Remote them bai som thi phat ngay. */
     fun start() {
         restore()
         handler.postDelayed(tickRunnable, 1000)
-        startNext()
+        publish()
+        handler.postDelayed({
+            if (current == null && !halted) startNext()
+        }, WELCOME_MS)
+    }
+
+    /** So ms con lai cua bai dang phat (-1 = chua biet). Dung cho thumbnail bai ke tiep. */
+    fun remainingMs(): Long {
+        if (current == null || (state != PState.PLAYING && state != PState.PAUSED)) return -1L
+        val pos = if (usingIframe) iframePos else player.currentPosition
+        var dur = if (usingIframe) iframeDur else player.duration
+        if (dur == C.TIME_UNSET || dur <= 0) dur = (current?.durationSec ?: 0) * 1000L
+        return if (dur > 0) dur - pos else -1L
+    }
+
+    private val WELCOME_MS = 3000L
+    private var sungItemId: String? = null
+
+    /** Ghi vao lich su "bai hay hat" cua tai khoan (chi bai do nguoi dung chon, khong tinh bai goi y tu dong); moi bai 1 lan/luot. */
+    private fun noteSung(item: QueueItem) {
+        if (item.source != "USER" || sungItemId == item.itemId) return
+        sungItemId = item.itemId
+        try {
+            vn.savify.karaoke.KData.recordPlay(app, item.videoId, item.title, item.channel, item.durationSec)
+        } catch (e: Throwable) {
+        }
     }
 
     fun release() {
@@ -418,15 +447,31 @@ class Controller(
         }
     }
 
+    /** Bai tu phat (goi y / lich su) da chon san de TV hien thumbnail "bai tiep theo" khi hang doi trong. */
+    private var plannedSeed: QueueItem? = null
+
+    private fun planSeed() {
+        if (plannedSeed != null || !settings.seedAutoplay || current == null || queue.isNotEmpty()) return
+        if (state != PState.PLAYING && state != PState.PAUSED) return
+        val h = historySeed()
+        if (h.isNotEmpty()) {
+            plannedSeed = h.firstOrNull { it.videoId != lastSeedId && it.videoId != current?.videoId } ?: h.first()
+            return
+        }
+        if (seedPool.isNotEmpty()) { plannedSeed = seedPool.removeAt(0); return }
+        fillSeed()
+    }
+
     private fun publish() {
         seq++
-        val next = queue.firstOrNull()
+        planSeed()
+        val next = queue.firstOrNull() ?: plannedSeed.takeIf { settings.seedAutoplay }
         val label = next?.let { it.title + (if (it.addedBy != null) " · ${it.addedBy}" else "") }
         val msg = when {
             netWait -> "net"
             else -> null
         }
-        ui.value = UiState(seq, state, current?.title, label, usingIframe, current == null, msg)
+        ui.value = UiState(seq, state, current?.title, label, usingIframe, current == null, msg, next?.videoId, next?.title)
     }
 
     private fun emitError(code: String, msg: String) {
@@ -461,8 +506,28 @@ class Controller(
         prefetchHead()
     }
 
+    /** Lich su "hay hat" cua tai khoan -> danh sach xao tron co trong so (bai hat nhieu lan de len truoc). */
+    private fun historySeed(): List<QueueItem> {
+        val h = try { vn.savify.karaoke.KData.hist(app, true) } catch (e: Throwable) { emptyList() }
+        if (h.isEmpty()) return emptyList()
+        val rnd = java.util.Random()
+        return h.map { e -> e to Math.pow(rnd.nextDouble(), 1.0 / maxOf(1, e.n)) }
+            .sortedByDescending { it.second }
+            .map { (e, _) ->
+                QueueItem(videoId = e.i, title = e.t.ifBlank { "YouTube · ${e.i}" }, channel = e.c, durationSec = e.d, source = "SEED")
+            }
+    }
+
     private fun seedNext(): QueueItem? {
         if (!settings.seedAutoplay) return null
+        plannedSeed?.let { plannedSeed = null; lastSeedId = it.videoId; return it }
+        // Da co lich su hat trong che do KARAOKE: bai tu phat CHI lay tu lich su cua nguoi dung, khong mo bai la
+        val fromHist = historySeed()
+        if (fromHist.isNotEmpty()) {
+            val pick = fromHist.firstOrNull { it.videoId != lastSeedId && it.videoId != current?.videoId } ?: fromHist.first()
+            lastSeedId = pick.videoId
+            return pick
+        }
         if (seedPool.isEmpty()) {
             fillSeed()
             return null
@@ -486,7 +551,7 @@ class Controller(
             seedFilling = false
             if (got.isNotEmpty()) {
                 seedPool.addAll(got)
-                if (current == null && queue.isEmpty()) startNext()
+                if (current == null && queue.isEmpty()) startNext() else publish()
             } else {
                 delay(10_000)
                 if (current == null && queue.isEmpty()) startNext()
@@ -544,6 +609,7 @@ class Controller(
         sources = emptyList()
         srcIdx = 0
         if (lastItemId != item.itemId) {
+            if (tone != 0) { tone = 0; applyTone() }   // bai moi: ve tone goc
             lastItemId = item.itemId
             reresolved = false
             stallRetries = 0
@@ -638,6 +704,7 @@ class Controller(
         val item = current ?: return
         item.status = "PLAYING"
         state = if (userPaused || autoPaused) PState.PAUSED else PState.PLAYING
+        noteSung(item)
         consecutiveFails = 0
         exoFailStreak = 0
         failScreenShown = false
@@ -761,6 +828,7 @@ class Controller(
                     if (state == PState.RESOLVING) {
                         retryJob?.cancel()
                         item.status = "PLAYING"
+                        noteSung(item)
                         consecutiveFails = 0
                         failScreenShown = false
                         state = PState.PLAYING
@@ -827,6 +895,27 @@ class Controller(
 
     // ------------------------------------------------------------------ snapshot / persistence
 
+
+    // ---- Doi tong (tone): nang/ha cao do bai dang phat theo nua cung, -6..+6; toc do giu nguyen. Chi ExoPlayer (iframe khong ho tro). ----
+    @Volatile var tone = 0
+        private set
+
+    fun toneSupported(): Boolean = !usingIframe
+
+    /** @return false neu bai dang phat bang trinh phat du phong (iframe) nen khong doi duoc tone. */
+    fun setTone(n: Int): Boolean {
+        if (usingIframe) return false
+        tone = n.coerceIn(-6, 6)
+        applyTone()
+        publish()
+        return true
+    }
+
+    private fun applyTone() {
+        val pitch = Math.pow(2.0, tone / 12.0).toFloat()
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(1f, pitch)
+    }
+
     fun snapshot(): JSONObject {
         val o = JSONObject()
         o.put("version", 1)
@@ -851,6 +940,8 @@ class Controller(
         o.put("queue", arr)
         o.put("nextUp", queue.firstOrNull()?.toJson() ?: JSONObject.NULL)
         o.put("volume", volume)
+        o.put("tone", tone)
+        o.put("toneOk", !usingIframe)
         o.put("queueVersion", queueVersion)
         o.put("fallbackHint", fallbackHint && usingIframe)
         o.put("netWait", netWait)

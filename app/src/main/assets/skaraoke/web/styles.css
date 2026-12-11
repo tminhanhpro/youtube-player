@@ -115,7 +115,7 @@ input[type=text],input:not([type]),select,#a-url,#a-name,#d-dev{min-height:44px;
 /* ===== Chu to, nut to - de nhin cho nguoi lon tuoi ===== */
 .row-item{padding:8px;gap:10px}
 .thumb{flex:0 0 30%}
-.title{font-size:18px;line-height:1.25;-webkit-line-clamp:3}
+.title{font-size:18px;line-height:1.25;-webkit-line-clamp:2}
 .sub{font-size:15px}
 .badge{font-size:16px}
 .dur{font-size:14px;padding:2px 6px}
@@ -321,3 +321,51 @@ body.typing .transport,body.typing .mini{display:none}
 :root[data-ui="classic"] .transport button:active{background:var(--line)}
 :root[data-ui="classic"] #b-play{order:1}:root[data-ui="classic"] #b-next{order:2}:root[data-ui="classic"] #b-replay{order:3}:root[data-ui="classic"] #b-mic{order:4}
 :root[data-ui="classic"] #b-vdown{order:5}:root[data-ui="classic"] #b-vup{order:6}:root[data-ui="classic"] #b-react{order:7}:root[data-ui="classic"] #b-add{order:8}
+
+#hist-clear{display:block;margin:14px auto 24px;padding:0 22px}
+
+
+/* ===== Ket qua tim kiem / yeu thich kieu karaoke: vien day du + nen toi (giong ban web karaoke) ===== */
+body[data-tab="search"] main,body[data-tab="favs"] main,body[data-tab="hist"] main{
+  --card:#1d2549;--fg:#f1f4ff;--muted:#aab4d8;--line:#52639c;--accent:#7fb0ff;--ph:#2a3566;--ok:#8fd0ff;
+  background:linear-gradient(135deg,#1b1340 0%,#14224a 55%,#0e1a38 100%);color:var(--fg)}
+body[data-tab="search"] main .row-item,body[data-tab="favs"] main .row-item,body[data-tab="hist"] main .row-item{
+  border:2px solid #52639c;border-radius:12px;background:#1d2549;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+body[data-tab="search"] main .row-item .thumb,body[data-tab="favs"] main .row-item .thumb,body[data-tab="hist"] main .row-item .thumb{border-radius:8px}
+body[data-tab="search"] main .row-item .sub,body[data-tab="favs"] main .row-item .sub,body[data-tab="hist"] main .row-item .sub{color:#f2c14e}
+body[data-tab="search"] main .linkcard{background:#1d2549;border-color:#52639c}
+
+/* thanh chip goi y the loai */
+.chipbar{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.chipbar::-webkit-scrollbar{display:none}
+.cchip{flex:0 0 auto;min-height:40px;padding:0 16px;border-radius:20px;background:#27325f;border:1px solid #4a5a96;color:#e8edff;font-weight:700;font-size:15px;white-space:nowrap;touch-action:manipulation}
+.cchip.on{background:#e53935;border-color:#ff6f6c;color:#fff}
+
+/* phan dang phat: vien day du giong khung video trong ban web karaoke */
+.mini{--card:#1d2549;--fg:#f1f4ff;--muted:#aab4d8;--line:#52639c;--accent:#7fb0ff;margin:6px 10px 0;border:2px solid #52639c;border-radius:12px;background:#1d2549;color:#f1f4ff}
+.now-card{--fg:#f1f4ff;--muted:#aab4d8;background:#1d2549;border:2px solid #52639c;border-radius:12px;color:#f1f4ff}
+.now-card .bar{background:#3a4678}
+
+/* nang / ha tone */
+.trow.tone{display:flex!important;gap:6px}
+.transport .trow.tone button{min-height:44px;flex-direction:row;font-weight:800;font-size:calc(15px * var(--fs,1));color:var(--fg);border-radius:12px}
+.transport .trow.tone #b-tone{flex:1.5 1 0}
+.transport .trow.tone #b-tone.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.transport .trow.tone button:disabled{opacity:.4}
+
+/* ===== khung video DANG PHAT: vien ngoai xanh thep + khung navy day bo goc quanh hinh (giong khung preview o ban web karaoke) ===== */
+.mini,.now-card{background:#1a2747;border:1.5px solid #475f81;border-radius:16px;box-shadow:0 3px 12px rgba(0,0,0,.35)}
+.mini[hidden]{display:none}
+.mini{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 12px;padding:8px 10px 6px}
+.mini-body{display:contents}
+.mini .vframe{grid-column:1;grid-row:1}
+.mini .vframe:empty{display:block;visibility:hidden}
+.mini-title{grid-column:2;grid-row:1;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin:0}
+.mini-seek{grid-column:1/-1;grid-row:2}
+.vframe,.now-card .thumb{position:relative;box-sizing:border-box;background:#16263f;border:5px solid #16263f;border-radius:14px;overflow:hidden;box-shadow:0 0 0 1.5px #475f81,0 4px 12px rgba(0,0,0,.5)}
+.vframe{flex:0 0 auto;width:112px;aspect-ratio:16/9;margin:2px}
+.vframe img,.now-card .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:9px;background:#0b1424}
+.now-card .thumb{flex:0 0 42%;margin:2px}
+.now-card{padding:10px}
+.now-card{--card:#1a2747;--line:#52639c}
+.now-card .row-item{background:transparent}

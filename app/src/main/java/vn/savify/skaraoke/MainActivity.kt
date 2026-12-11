@@ -64,6 +64,10 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var qrWrap: FrameLayout
     private lateinit var qrMsg: TextView
     private lateinit var connectHint: TextView
+    private lateinit var nextCard: LinearLayout
+    private lateinit var nextCardImg: ImageView
+    private lateinit var nextCardTitle: TextView
+    private var nextCardId = ""
     /** true khi da co remote ket noi it nhat 1 lan trong lan mo app nay: tu do khong hien lai huong dan (ke ca khi dien thoai tat man hinh/mat ket noi). */
     private var remoteEverConnected = false
     private lateinit var overlay: LinearLayout
@@ -389,6 +393,48 @@ class MainActivity : Activity(), IframeHost {
         hlp.bottomMargin = (dm.heightPixels * 0.30f).toInt()   // day tam hop len ~15% chieu cao man hinh
         root.addView(connectHint, hlp)
 
+        // Thumbnail bai ke tiep (goc phai duoi, kieu YouTube): hien khi con <= 20 giay het bai
+        nextCard = LinearLayout(this)
+        nextCard.orientation = LinearLayout.VERTICAL
+        nextCard.setPadding(dp(6), dp(6), dp(6), dp(8))
+        val ncBg = GradientDrawable()
+        ncBg.setColor(0x80000000.toInt())          // nen den ban trong suot: noi tren hinh bai dang phat
+        ncBg.cornerRadius = dp(12).toFloat()
+        nextCard.background = ncBg
+        nextCard.elevation = dp(12).toFloat()
+        nextCard.isFocusable = false
+        nextCard.visibility = View.GONE
+        val ncLabel = TextView(this)
+        ncLabel.setTextColor(0xFFFFF176.toInt())
+        ncLabel.textSize = 13f
+        ncLabel.typeface = Typeface.DEFAULT_BOLD
+        ncLabel.tag = "nextLabel"
+        nextCard.addView(ncLabel, LinearLayout.LayoutParams(-1, -2))
+        nextCardImg = ImageView(this)
+        nextCardImg.scaleType = ImageView.ScaleType.CENTER_CROP
+        nextCardImg.setBackgroundColor(0xFF202020.toInt())
+        nextCardImg.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(8).toFloat()) }
+        }
+        nextCardImg.clipToOutline = true
+        val ncw = (dm.widthPixels * 0.19f).toInt().coerceIn(dp(200), dp(340))
+        val nclp = LinearLayout.LayoutParams(ncw, ncw * 9 / 16)
+        nclp.topMargin = dp(4)
+        nextCard.addView(nextCardImg, nclp)
+        nextCardTitle = TextView(this)
+        nextCardTitle.setTextColor(Color.WHITE)
+        nextCardTitle.textSize = 14f
+        nextCardTitle.typeface = Typeface.DEFAULT_BOLD
+        nextCardTitle.maxLines = 2
+        nextCardTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+        val ntlp = LinearLayout.LayoutParams(ncw, -2)
+        ntlp.topMargin = dp(4)
+        nextCard.addView(nextCardTitle, ntlp)
+        val cardLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END)
+        cardLp.rightMargin = safeX
+        cardLp.bottomMargin = safeY
+        root.addView(nextCard, cardLp)
+
         // enlarged QR overlay
         overlay = LinearLayout(this)
         overlay.orientation = LinearLayout.VERTICAL
@@ -700,10 +746,36 @@ class MainActivity : Activity(), IframeHost {
         connectHint.visibility = if (show) View.VISIBLE else View.GONE
     }
 
+    /** Con <= 20 giay het bai va co bai ke tiep: hien thumbnail bai ke tiep o goc phai duoi. */
+    private fun updateNextCard(c: Core) {
+        val u = lastUi
+        val rem = c.controller.remainingMs()
+        val show = u.nextId != null && (u.state == PState.PLAYING || u.state == PState.PAUSED) &&
+            rem in 1L..20_000L && overlay.visibility != View.VISIBLE
+        if (!show) {
+            if (nextCard.visibility != View.GONE) nextCard.visibility = View.GONE
+            return
+        }
+        val id = u.nextId ?: return
+        if (id != nextCardId) {
+            nextCardId = id
+            vn.savify.karaoke.Img.load(nextCardImg, Util.thumb(id))
+            nextCardTitle.text = u.nextTitle ?: ""
+        }
+        (nextCard.findViewWithTag<TextView>("nextLabel"))?.text = if (vi()) "BÀI TIẾP THEO" else "UP NEXT"
+        if (nextCard.visibility != View.VISIBLE) {
+            nextCard.alpha = 0f
+            nextCard.translationX = dp(48).toFloat()
+            nextCard.visibility = View.VISIBLE
+            nextCard.animate().alpha(1f).translationX(0f).setDuration(400).start()
+        }
+    }
+
     private fun updateQr(c: Core) {
         val ip = c.ip.value
         val now = System.currentTimeMillis()
         updateConnectHint(c)
+        updateNextCard(c)
         if (overlayUntil != 0L && now > overlayUntil) hideOverlay()
 
         bigCap.text = if (vi()) "Mời quét mã QR để thêm bài" else "Scan the QR code to add songs"

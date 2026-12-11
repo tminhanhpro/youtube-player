@@ -18,10 +18,11 @@ import java.text.Normalizer
  *  - hch / hcp = thoi diem xoa het Lich su / Da phat; rm = bia mo khi xoa 1 bai: bai nao nghe truoc moc do se bi bo o moi TV.
  */
 object SyncCore {
-    val COLLS = listOf("favs", "favpl", "chs")
-    val CAP = mapOf("favs" to 300, "favpl" to 300, "chs" to 800)
+    val COLLS = listOf("favs", "favpl", "chs", "kfavs")
+    val CAP = mapOf("favs" to 300, "favpl" to 300, "chs" to 800, "kfavs" to 300)
     const val HIST_CLOUD = 1500
     const val PLAYED_CLOUD = 600
+    const val KHIST_CLOUD = 600   // lich su "bai hay hat" rieng cua che do KARAOKE
     const val RM_TTL = 120L * 86400000L
 
     /** Mot bai trong lich su (hist) hoac Da phat (played). */
@@ -34,7 +35,8 @@ object SyncCore {
 
     class Blob(
         val c: Map<String, Coll>, val hch: Long, val hcp: Long,
-        val rm: Map<String, Long>, val hist: List<HE>, val played: List<HE>
+        val rm: Map<String, Long>, val hist: List<HE>, val played: List<HE>,
+        val khist: List<HE> = emptyList(), val hck: Long = 0L
     )
 
     class Plan {
@@ -42,9 +44,11 @@ object SyncCore {
         val apply = HashSet<String>()
         var hist = false
         var played = false
+        var khist = false
         var pulled = false
         var histLocal: List<HE> = emptyList()
         var playedLocal: List<HE> = emptyList()
+        var khistLocal: List<HE> = emptyList()
     }
 
     class Merged(val blob: Blob, val plan: Plan)
@@ -99,7 +103,7 @@ object SyncCore {
     }
 
     fun norm(k: String, o: JSONObject): JSONObject? = when (k) {
-        "favs" -> normFav(o)
+        "favs", "kfavs" -> normFav(o)
         "favpl" -> normPl(o)
         else -> normCh(o)
     }
@@ -115,7 +119,7 @@ object SyncCore {
     }
 
     fun keyOf(k: String, o: JSONObject): String = when (k) {
-        "favs" -> str(o, "id")
+        "favs", "kfavs" -> str(o, "id")
         "favpl" -> if (str(o, "p").isNotEmpty()) "p:" + str(o, "p") else "i:" + str(o, "i")
         else -> nkey(str(o, "n")).ifEmpty { str(o, "i").ifEmpty { str(o, "v") } }
     }
@@ -167,7 +171,8 @@ object SyncCore {
             if (a != null) for (x in 0 until a.length()) { val o = a.optJSONObject(x) ?: continue; heOf(o, played)?.let { out.add(it) } }
             return out
         }
-        return Blob(c, lng(j, "hch"), lng(j, "hcp"), rm, heList(j.optJSONArray("hist"), false), heList(j.optJSONArray("played"), true))
+        return Blob(c, lng(j, "hch"), lng(j, "hcp"), rm, heList(j.optJSONArray("hist"), false), heList(j.optJSONArray("played"), true),
+            heList(j.optJSONArray("kh"), false), lng(j, "hck"))
     }
 
     fun toJson(b: Blob, now: Long): JSONObject {
@@ -182,8 +187,9 @@ object SyncCore {
         for ((k, v) in b.rm) rm.put(k, v)
         val h = JSONArray(); for (e in b.hist) h.put(heJson(e, false))
         val p = JSONArray(); for (e in b.played) p.put(heJson(e, true))
+        val kh = JSONArray(); for (e in b.khist) kh.put(heJson(e, false))
         return JSONObject().put("v", 2).put("t", now).put("c", c).put("hch", b.hch).put("hcp", b.hcp)
-            .put("rm", rm).put("hist", h).put("played", p)
+            .put("rm", rm).put("hist", h).put("played", p).put("kh", kh).put("hck", b.hck)
     }
 
     // ------------------------------------------------------------------ Gop
@@ -298,6 +304,7 @@ object SyncCore {
         }
         val hch = maxOf(l.hch, r?.hch ?: 0L)
         val hcp = maxOf(l.hcp, r?.hcp ?: 0L)
+        val hck = maxOf(l.hck, r?.hck ?: 0L)
         val c = HashMap<String, Coll>()
         for (k in COLLS) {
             val lc = l.c[k] ?: Coll(0L, emptyList())
@@ -323,16 +330,23 @@ object SyncCore {
         val pAll = mergeList(l.played, rp, "p:", hcp, rm, false)
         val mh = hAll.take(HIST_CLOUD)
         val mp = pAll.take(PLAYED_CLOUD)
-        if (r == null || !sameList(mh, rh) || !sameList(mp, rp) || hch != r.hch || hcp != r.hcp || !sameRm(rm, r.rm)) plan.push = true
+        val rkh = r?.khist ?: emptyList()
+        val kAll = mergeList(l.khist, rkh, "k:", hck, rm, true)
+        val mk = kAll.take(KHIST_CLOUD)
+        if (r == null || !sameList(mh, rh) || !sameList(mp, rp) || hch != r.hch || hcp != r.hcp || !sameRm(rm, r.rm) ||
+            !sameList(mk, rkh) || hck != r.hck) plan.push = true
         // Ban local giu toi da LOCAL_MAX bai (Android giu nhieu hon cloud vi con lich su nhap tu Takeout)
         plan.histLocal = hAll.take(HIST_LOCAL_MAX)
         plan.playedLocal = pAll.take(PLAYED_LOCAL_MAX)
         plan.hist = !sameList(plan.histLocal, l.hist)
         plan.played = !sameList(plan.playedLocal, l.played)
-        plan.pulled = plan.hist || plan.played || plan.apply.isNotEmpty()
-        return Merged(Blob(c, hch, hcp, rm, mh, mp), plan)
+        plan.khistLocal = kAll.take(KHIST_LOCAL_MAX)
+        plan.khist = !sameList(plan.khistLocal, l.khist)
+        plan.pulled = plan.hist || plan.played || plan.khist || plan.apply.isNotEmpty()
+        return Merged(Blob(c, hch, hcp, rm, mh, mp, mk, hck), plan)
     }
 
     const val HIST_LOCAL_MAX = 3000     // = PlayHistory.MAX
     const val PLAYED_LOCAL_MAX = 1000   // = PlayLog.MAX
+    const val KHIST_LOCAL_MAX = 600     // = KData.HIST_MAX
 }

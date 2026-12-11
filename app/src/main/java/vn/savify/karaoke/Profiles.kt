@@ -27,7 +27,8 @@ object Profiles {
     /** Khoa trong kho cai dat thuoc ve tung profile. */
     private val SCOPED = setOf(
         "favs", "favch", "favpl", "subs", "qhist", "qcount", "tslots", "blocked", "quick", "cats2", "cats",
-        "feedcache", "relcache", "hotcache", "synccode", "cs_ts", "cs_hash", "cs_hch", "cs_hcp", "cs_rm", "cs_pn"
+        "feedcache", "relcache", "hotcache", "synccode", "cs_ts", "cs_hash", "cs_hch", "cs_hcp", "cs_rm", "cs_pn",
+        "kfavs", "khist", "cs_hck"   // Yeu thich + lich su rieng cua che do KARAOKE (di theo tai khoan)
     )
     private val FILES = listOf("play_history.json", "play_log.json")
 
