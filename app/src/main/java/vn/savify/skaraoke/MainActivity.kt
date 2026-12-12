@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SurfaceView
@@ -82,6 +83,8 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var volBar: android.widget.ProgressBar
     private val volHide = Runnable { volBox.visibility = View.GONE }
     private var wallShown = false
+    private var introTitle: String? = null
+    private var introUntil = 0L
 
     private var anim: ValueAnimator? = null
     private var tickerShown: String? = null
@@ -121,6 +124,14 @@ class MainActivity : Activity(), IframeHost {
         buildUi()
         setContentView(root)
         hideSystemBars()
+        // Man hinh khoi dong: wallpaper SPLAYER phu kin ~1.8s roi mo dan
+        val splash = ImageView(this)
+        splash.scaleType = ImageView.ScaleType.CENTER_CROP
+        splash.setImageResource(R.drawable.sk_wallpaper)
+        addContentView(splash, android.view.ViewGroup.LayoutParams(-1, -1))
+        splash.postDelayed({
+            splash.animate().alpha(0f).setDuration(500).withEndAction { (splash.parent as? android.view.ViewGroup)?.removeView(splash) }.start()
+        }, 1800)
 
         CrashLog.read(this)?.let { showCrash(it) }
 
@@ -555,9 +566,17 @@ class MainActivity : Activity(), IframeHost {
         // Chuyen bai khi dang trong phien hat: khong hien wallpaper, giu khung hinh cu.
         val showWall = !showIframe && !playing &&
             (u.state == PState.IDLE || u.state == PState.ERROR || (u.state == PState.RESOLVING && !inSession))
+        // 3 giay dau cua moi bai: phu wallpaper SPlayer len tren video (am thanh van phat)
+        if (u.state != PState.PLAYING && u.state != PState.PAUSED) introTitle = null
+        else if (u.state == PState.PLAYING && u.nowTitle != introTitle) {
+            introTitle = u.nowTitle
+            introUntil = SystemClock.elapsedRealtime() + 3000L
+            root.postDelayed({ renderUi(lastUi) }, 3050L)
+        }
+        val showIntro = !showIframe && playing && SystemClock.elapsedRealtime() < introUntil
         web?.visibility = if (showIframe) View.VISIBLE else View.GONE
-        surface.visibility = if (showIframe || showWall) View.INVISIBLE else View.VISIBLE
-        wall.visibility = if (showWall) View.VISIBLE else View.GONE
+        surface.visibility = if (showIframe || showWall || showIntro) View.INVISIBLE else View.VISIBLE
+        wall.visibility = if (showWall || showIntro) View.VISIBLE else View.GONE
         fx.visibility = if (showWall) View.VISIBLE else View.GONE
         wallShown = showWall
         setQrSize(showWall)

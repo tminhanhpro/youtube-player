@@ -138,13 +138,13 @@ class KaraokeService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val b: Notification.Builder = if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
-                NotificationChannel("karaoke", "SPlayer", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel("karaoke", "SPLAYER", NotificationManager.IMPORTANCE_LOW)
             )
             Notification.Builder(this, "karaoke")
         } else {
             Notification.Builder(this)
         }
-        val n = b.setContentTitle("SPlayer")
+        val n = b.setContentTitle("SPLAYER")
             .setContentText("Đang chạy / Running")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()

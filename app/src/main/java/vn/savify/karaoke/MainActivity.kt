@@ -396,6 +396,14 @@ class MainActivity : Activity(), IframeHost {
         buildUi()
         setContentView(root)
         hideSystemBars()
+        // Man hinh khoi dong: wallpaper SPlayer phu kin ~1.8s roi mo dan
+        val splash = ImageView(this)
+        splash.scaleType = ImageView.ScaleType.CENTER_CROP
+        splash.setImageResource(R.drawable.sk_wallpaper)
+        addContentView(splash, android.view.ViewGroup.LayoutParams(-1, -1))
+        splash.postDelayed({
+            splash.animate().alpha(0f).setDuration(500).withEndAction { (splash.parent as? android.view.ViewGroup)?.removeView(splash) }.start()
+        }, 1800)
         Updater.cleanup(this)
         Updater.resetSkip(this)   // "Bo qua" chi co hieu luc trong lan mo app do; mo lai app la thong bao lai
         root.postDelayed(object : Runnable {   // kiem tra ban moi luc mo app (sau 8 giay), roi lap lai moi 10 phut
@@ -740,7 +748,8 @@ class MainActivity : Activity(), IframeHost {
 
         dash = LinearLayout(this)
         dash.orientation = LinearLayout.VERTICAL
-        dash.setBackgroundColor(BG)
+        // Nen: wallpaper SPlayer, phu lop mau nen (~88%) de giu chu de doc
+        dash.background = wallDrawable((BG and 0x00FFFFFF) or 0xE0000000.toInt())
         dash.setPadding(p(32), p(16), p(32), p(24))
         root.addView(dash, FrameLayout.LayoutParams(-1, -1))
         buildQrCardOnce()
@@ -863,6 +872,29 @@ class MainActivity : Activity(), IframeHost {
         return f
     }
 
+    private val wallBmp: Bitmap by lazy {
+        val o = android.graphics.BitmapFactory.Options()
+        o.inSampleSize = 2
+        android.graphics.BitmapFactory.decodeResource(resources, R.drawable.sk_wallpaper, o)
+    }
+
+    /** Nen wallpaper + lop phu mau [scrim] (co alpha). */
+    private fun wallDrawable(scrim: Int): android.graphics.drawable.Drawable {
+        val bd = android.graphics.drawable.BitmapDrawable(resources, wallBmp)
+        bd.gravity = Gravity.FILL
+        return android.graphics.drawable.LayerDrawable(arrayOf(bd, android.graphics.drawable.ColorDrawable(scrim)))
+    }
+
+    /** Logo SPlayer dung dau hop thoai. */
+    private fun logoView(heightPx: Int): ImageView {
+        val v = ImageView(this)
+        v.setImageResource(R.drawable.logo_mark)
+        v.adjustViewBounds = true
+        v.scaleType = ImageView.ScaleType.FIT_CENTER
+        v.layoutParams = LinearLayout.LayoutParams(-2, heightPx)
+        return v
+    }
+
     private fun buildTopBar(): View {
         Profiles.init(this)
         val row = LinearLayout(this)
@@ -872,16 +904,15 @@ class MainActivity : Activity(), IframeHost {
         // Thu nho anh nhieu buoc (chia doi dan) de vien min, khong bi rang cua nhu khi thu nho 1 lan
         val logo = ImageView(this)
         val raw = android.graphics.BitmapFactory.decodeResource(resources, R.drawable.logo_mark)
-        var lw = p(72)
-        var lh = lw * raw.height / raw.width
-        if (lh > p(54)) { lh = p(54); lw = lh * raw.width / raw.height }
+        // Logo cao ~76 (man 1920x1080), rong ~109; chu SPLAYER rong 245, cao ~41, cach logo ~11
+        val lh = p(76)
+        val lw = lh * raw.width / raw.height
         var cur = raw
         while (cur.width / 2 >= lw && cur.height / 2 >= lh) {
             cur = Bitmap.createScaledBitmap(cur, cur.width / 2, cur.height / 2, true)
         }
         logo.setImageBitmap(Bitmap.createScaledBitmap(cur, lw, lh, true))
         logo.scaleType = ImageView.ScaleType.FIT_CENTER
-        logo.setPadding(p(4), p(4), p(4), p(4))
         focusable(logo, box(Color.TRANSPARENT, 16), box(FOCUS, 16, 3, CYAN))
         logo.contentDescription = "Trang tìm kiếm"
         logo.setOnClickListener { goHome() }
@@ -889,17 +920,18 @@ class MainActivity : Activity(), IframeHost {
         val lt = LinearLayout(this)
         lt.orientation = LinearLayout.HORIZONTAL
         lt.gravity = Gravity.CENTER_VERTICAL
-        lt.addView(logo, lin(lw + p(8), lh + p(8)))
+        lt.addView(logo, lin(lw, lh))
         val titleCol = LinearLayout(this)
         titleCol.orientation = LinearLayout.VERTICAL
         val nameImg = ImageView(this)
         nameImg.setImageResource(R.drawable.name_mark)
         nameImg.adjustViewBounds = true
+        nameImg.setPadding(0, 0, 0, 0)
         nameImg.scaleType = ImageView.ScaleType.FIT_CENTER
-        nameImg.contentDescription = "SPlayer"
-        titleCol.addView(nameImg, lin(-2, p(40)))
-        lt.addView(titleCol, lin(-2, -2, l = 14))
-        row.addView(lt, lin(-2, p(68)))
+        nameImg.contentDescription = "SPLAYER"
+        titleCol.addView(nameImg, lin(p(245), -2))
+        lt.addView(titleCol, lin(-2, -2, l = 11))
+        row.addView(lt, lin(-2, p(76)))
 
         // Thanh tim kiem nam tren cung (tu chu YOUTUBE PLAYER toi o mang/wifi); dong ket qua nam ngay duoi thanh tim kiem.
         // Cac nut QR / Cai dat / Giao dien sang-toi da chuyen xuong hang nut duoi cung cua khung DANG PHAT.
@@ -1951,18 +1983,23 @@ class MainActivity : Activity(), IframeHost {
         val showBlank = !showIframe && !playing &&
             (u.state == PState.IDLE || u.state == PState.ERROR || (u.state == PState.RESOLVING && !inSession))
         web?.visibility = if (showIframe) View.VISIBLE else View.GONE
-        surface.visibility = if (showIframe || showBlank) View.INVISIBLE else View.VISIBLE
-        if (::idleBg.isInitialized) idleBg.visibility = if (showBlank) View.VISIBLE else View.GONE
+        // Nen cho SPlayer: hien bat cu luc nao chua phat hoac dang chuyen bai (thay man hinh den)
+        val showWall = !showIframe && !playing
+        surface.visibility = if (showIframe || showWall) View.INVISIBLE else View.VISIBLE
+        if (::idleBg.isInitialized) idleBg.visibility = if (showWall) View.VISIBLE else View.GONE
 
         val msg: String? = when {
             u.message == "net" -> "Mất kết nối mạng, đang thử lại…"
             u.state == PState.ERROR -> "Không phát được bài này, đang chuyển bài…"
-            u.state == PState.IDLE -> "Chưa phát bài nào\nChọn bài ở danh sách hoặc dùng điện thoại"
+            u.state == PState.IDLE -> ""
             u.state == PState.RESOLVING && !inSession -> "Đang tải bài hát…"
             else -> null
         }
         idle.text = msg ?: ""
-        idle.visibility = if (msg != null) View.VISIBLE else View.GONE
+        idle.visibility = if (msg.isNullOrEmpty()) View.GONE else View.VISIBLE
+        // Co thong bao (loi, mat mang...): them dai toi o day cho chu de doc
+        idle.background = if (msg.isNullOrEmpty()) null else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xBF000000.toInt()))
+        idle.setPadding(p(20), p(70), p(20), p(14))
         nowBadge.text = if (u.state == PState.PAUSED) "ĐANG TẠM DỪNG" else "ĐANG PHÁT"
         playIcon.set(if (u.state == PState.PAUSED) "play" else "pause")
         if (::ytPlayIcon.isInitialized) ytPlayIcon.set(if (u.state == PState.PAUSED) "play" else "pause")
@@ -5414,7 +5451,7 @@ class MainActivity : Activity(), IframeHost {
         )
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
-        body.addView(lbl("⚙  Cài đặt SPlayer", 30, TXT, true), lin(-1, -2, b = 12))
+        body.addView(lbl("⚙  Cài đặt SPLAYER", 30, TXT, true), lin(-1, -2, b = 12))
 
         // Do rong cot ten = ten dai nhat cua cot do -> nut BAT/TAT nam sat ngay sau ten, khong bi day ra xa
         val meter = lbl("", 21, TXT, true)
@@ -5530,6 +5567,7 @@ class MainActivity : Activity(), IframeHost {
         card.setPadding(p(44), p(36), p(44), p(36))
 
         fun centered(t: TextView): TextView { t.gravity = Gravity.CENTER; return t }
+        card.addView(logoView(p(120)))
         card.addView(centered(lbl("CÓ BẢN CẬP NHẬT MỚI", 46, Color.WHITE, true)), lin(-1, -2))
         card.addView(
             centered(lbl("${info.tag}   (đang dùng v${Updater.currentName(this)})", 30, 0xFFFFE3E3.toInt(), true)),
@@ -5583,7 +5621,7 @@ class MainActivity : Activity(), IframeHost {
             track(
                 AlertDialog.Builder(this)
                     .setTitle("Cho phép cài bản cập nhật")
-                    .setMessage("Android cần bạn bật \"Cho phép từ nguồn này\" cho SPlayer một lần. Bật xong, quay lại và bấm Cập nhật lần nữa.")
+                    .setMessage("Android cần bạn bật \"Cho phép từ nguồn này\" cho SPLAYER một lần. Bật xong, quay lại và bấm Cập nhật lần nữa.")
                     .setPositiveButton("Mở cài đặt") { _, _ ->
                         try { Updater.openInstallPermission(this) } catch (e: Throwable) { toast("Không mở được màn hình cấp quyền") }
                     }
@@ -5672,6 +5710,7 @@ class MainActivity : Activity(), IframeHost {
         card.background = box(0xFFD32F2F.toInt(), 28, 5, Color.WHITE)
         card.setPadding(p(44), p(36), p(44), p(36))
         fun centered(t: TextView): TextView { t.gravity = Gravity.CENTER; return t }
+        card.addView(logoView(p(120)))
         card.addView(centered(lbl("THOÁT SPLAYER?", 46, Color.WHITE, true)), lin(-1, -2))
         card.addView(centered(lbl("Nhạc / video đang phát sẽ dừng lại", 28, 0xFFFFE3E3.toInt(), true)), lin(-1, -2, t = 10))
         fun bigBtn(text: String, textColor: Int, normal: Int, focus: Int, ring: Int, act: () -> Unit): TextView {

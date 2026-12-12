@@ -1,6 +1,6 @@
 {
-  "name": "Youtube Player Remote",
-  "short_name": "YT Player",
+  "name": "SPLAYER Remote",
+  "short_name": "SPLAYER",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#121216",

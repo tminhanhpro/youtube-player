@@ -76,6 +76,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ steps.ver.outputs.minor }}
-          name: Youtube Player v1.${{ steps.ver.outputs.minor }}
+          name: SPLAYER v1.${{ steps.ver.outputs.minor }}
           body: Tai file youtube-player.apk ben duoi, copy vao USB hoac gui sang TV de cai.
           files: youtube-player.apk

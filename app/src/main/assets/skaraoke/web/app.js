@@ -1136,7 +1136,7 @@
       lines.push(t('res') + ': ' + S.settings.maxHeight + 'p');
       lines.push('Ticker: ' + S.settings.tickerMode);
     }
-    lines.push(t('about') + ': Savify Karaoke');
+    lines.push(t('about') + ': SPLAYER');
     $('d-info').textContent = lines.join('\n');
     $('d-info').style.whiteSpace = 'pre-line';
   }

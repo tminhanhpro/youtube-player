@@ -1,4 +1,4 @@
-# YOUTUBE PLAYER cho Android TV
+# SPLAYER cho Android TV
 
 Ứng dụng nghe nhạc YouTube trên TV, điều khiển bằng điện thoại (quét mã QR) hoặc bằng remote TV.
 Dựng từ nền kỹ thuật của app Savify Karaoke (NewPipe Extractor + ExoPlayer + server NanoHTTPD + QR).
@@ -191,7 +191,7 @@ App không đăng nhập tài khoản YouTube nên không đọc được lịch
 - **Sửa lỗi remote ở Trang chủ**: bấm một chip **Tìm nhanh** ra kết quả rồi remote không lên lại được Mix của tôi / Tìm nhanh (phải bấm nút Trang chủ). Nay bấm chip không còn bị cướp focus về ô tìm kiếm, và ↑/↓ đi theo thứ tự cố định: Mix / Gợi ý → chip Tìm nhanh → chip lọc gợi ý tìm kiếm → lưới kết quả. Chip đổi thứ tự sau khi dùng thì con trỏ vẫn ở đúng chip đó.
 
 ## Cập nhật: thanh tìm kiếm lên đầu trang, 2 hàng nút mới ở khung ĐANG PHÁT, Bài đã phát, gợi ý theo thói quen
-- **Thanh tìm kiếm nằm trên cùng**, từ chữ YOUTUBE PLAYER đến ô mạng/WiFi: 🎤 micro · ô nhập + XOÁ + TÌM + Danh Mục · Karaoke. Đã bỏ nhãn **MUSIC TV**. Dòng **“Kết quả cho …”** (và các dòng trạng thái khác) nằm ngay **dưới thanh tìm kiếm**. Hàng nút ngay dưới (Trang chủ, Mix, Gợi ý, Yêu thích, Ẩn/hiện hàng chờ, Tắt màn hình) giữ nguyên.
+- **Thanh tìm kiếm nằm trên cùng**, từ chữ SPLAYER đến ô mạng/WiFi: 🎤 micro · ô nhập + XOÁ + TÌM + Danh Mục · Karaoke. Đã bỏ nhãn **MUSIC TV**. Dòng **“Kết quả cho …”** (và các dòng trạng thái khác) nằm ngay **dưới thanh tìm kiếm**. Hàng nút ngay dưới (Trang chủ, Mix, Gợi ý, Yêu thích, Ẩn/hiện hàng chờ, Tắt màn hình) giữ nguyên.
 - **Khung ĐANG PHÁT có thêm 2 hàng nút (to hơn) dưới thanh âm lượng:**
   - **Hàng 1**: 🏠 Trang chủ · ❤ Yêu thích · Ẩn/hiện hàng chờ · **nút số giây tự phóng lớn** · ⏻ Tắt màn hình · 🕘 **Bài đã phát**. Các nút trùng chức năng với hàng nút dưới thanh tìm kiếm (hai nơi luôn đồng bộ: icon ẩn/hiện hàng chờ, màu nút Yêu thích).
   - **Nút số giây**: nằm giữa nút Ẩn/hiện hàng chờ và Tắt màn hình, **hiện số giây thực tế ngay trong nút** (vd 5 / giây). Bấm để đổi 3 → 5 → 10 → 15 → 30 → 60 → TẮT rồi quay lại 3. Dùng chung với mục “Tự phóng lớn video sau” trong Cài đặt.
@@ -218,3 +218,25 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 - Cài đặt Supabase: chạy file `supabase_sync.sql` (1 file dùng chung cho cả app TV và app Android; chạy lại trên bản cũ của app nào cũng an toàn, tự nâng cấp dữ liệu đổi mã cũ), điền URL + ANON KEY: Tizen ở `js/syncconfig.js`, Android ở `SyncConfig.kt` (cả hai app phải điền giống nhau).
 - Đồng bộ tự chạy khi mở app, sau mỗi thay đổi (vài giây) và 3 phút/lần. Chưa đồng bộ: cài đặt chung của TV, hàng đợi đang phát.
 - Đổi profile trên TV Samsung sẽ nạp lại app (nhạc đang phát sẽ dừng); trên Android TV nhạc vẫn tiếp tục.
+
+## Chế độ KARAOKE (bản mới)
+- **Màn hình chào**: vào KARAOKE là hiện hình nền + lời mời quét mã trong **3 giây**, rồi nhạc tự phát (nếu điện thoại thêm bài sớm hơn thì phát ngay). Nhạc của 2 chế độ MUSIC,KARAOKE và YOUTUBE **tạm dừng hẳn** khi chuyển sang KARAOKE.
+- **Thông báo đỏ hướng dẫn kết nối**: khi bài đã phát mà chưa từng có điện thoại nào kết nối trong lần mở app này, hiện hộp đỏ (nền trong suốt 50%) giữa màn hình, lệch lên trên để lời bài hát vẫn rõ. Có điện thoại kết nối một lần là ẩn luôn.
+- **Yêu thích + lịch sử "HAY HÁT" riêng của KARAOKE**: lưu trên TV theo **tài khoản (hồ sơ)** đang dùng, **độc lập** với Yêu thích / Nghe gần đây của 2 chế độ kia, và **đồng bộ online** theo mã đồng bộ của tài khoản (nhóm `kfavs` + danh sách `kh` trong dữ liệu đồng bộ). Trên remote điện thoại có thêm tab **🎤 HAY HÁT** (bài hát nhiều lần nằm trên cùng, menu ⋮ → Xoá khỏi lịch sử, nút Xoá lịch sử hát). Yêu thích cũ đang lưu trên điện thoại tự được chuyển lên TV ở lần mở đầu. Chỉ bài do người dùng chọn mới được tính vào lịch sử (bài gợi ý tự phát không tính).
+- **Thumbnail bài kế tiếp** (cả 3 chế độ): khi còn ≤ 20 giây hết bài và có bài kế tiếp, ngoài dòng chữ "Tiếp theo" ở đầu màn hình còn hiện ô thumbnail nhỏ + tên bài ở **góc phải bên dưới**, giống YouTube.
+- **Bài tự phát (ngẫu nhiên)**: khi hàng đợi hết, nếu tài khoản đã có lịch sử hát thì chỉ phát lại bài trong lịch sử (bài hát nhiều lần có xác suất cao hơn, tránh lặp bài vừa phát); chưa có lịch sử mới dùng danh sách gợi ý mặc định.
+- **Thông báo cập nhật**: bấm "BỎ QUA" chỉ có tác dụng trong lần mở app đó; mở app lần sau vẫn thông báo bản mới.
+- **Thumbnail bài kế tiếp** nổi (nền đen trong suốt, bo góc, hiện mượt từ phải) trên hình bài đang phát. Riêng KARAOKE: khi hàng đợi trống, app chọn sẵn bài tự phát kế tiếp (từ lịch sử hát hoặc gợi ý) nên vẫn hiện thumbnail và tên bài; bài đó chính là bài sẽ phát.
+
+## Remote điện thoại (MUSIC,KARAOKE / YOUTUBE / KARAOKE)
+- **Kết quả tìm kiếm** (và tab Yêu thích, HAY HÁT): thẻ có **viền đầy đủ** màu xanh thép, bo góc, nền navy; phía sau là nền gradient tím-xanh đậm như bản web karaoke. Phần **đang phát** (thanh tua phía dưới và thẻ "đang phát" ở tab Hàng đợi) có **khung video** giống khung xem trước của bản web karaoke: viền ngoài xanh thép bo góc, bên trong là khung navy dày bo góc bao quanh hình video.
+- **Thanh chip gợi ý theo thể loại** (Tất cả, Đã hát, Tone Nam, Tone Nữ, Song Ca, Bolero, Remix, … EDM): **chỉ hiện ở remote chế độ KARAOKE**; remote MUSIC,KARAOKE và YOUTUBE (và màn hình TV của 2 chế độ này) không có thanh này. Muốn thêm/bớt chip, sửa mảng `CHIPS` trong `assets/skaraoke/web/app.js`.
+- **Nâng / hạ tone** bài đang phát: hàng nút `− TONE` / `TONE 0` (bấm giữa để về gốc) / `TONE +`, mỗi bước 1 nửa cung, từ −6 đến +6, tốc độ giữ nguyên. Tone tự về 0 khi sang bài mới. Chỉ dùng được khi TV phát bằng ExoPlayer; nếu bài đang chạy bằng trình phát dự phòng (iframe) thì nút bị khoá.
+
+## Cập nhật: Danh Mục & chip karaoke trên TV (chế độ MUSIC,KARAOKE)
+- **Bảng Danh Mục**: đi xuống rồi vẫn bấm ↑ lên được; ở mục trên cùng (Karaoke) bấm ↑ thêm một lần để đóng bảng và trả con trỏ về nút Danh Mục.
+- **Bảng chip karaoke**: khi nút Karaoke **BẬT** và trỏ vào ô tìm kiếm, bảng gợi ý hiện hàng chip: Tất Cả, Đã Hát, Tone Nam, Tone Nữ, Song Ca, Bolero, Remix, Nhạc Trẻ, Tiền Chiến, Dân Ca, Thánh Ca, Mùa Xuân, Nhạc Vàng, Trữ Tình, Quê Hương, Nhạc Trịnh, Nhạc Đỏ, Cải Lương, Nhạc Hoa, Thiếu Nhi, Giáng Sinh, Beat Chuẩn (sửa mảng `KARAOKE_CHIPS` trong `MainActivity.kt`). **Đã Hát** mở nhật ký bài đã phát. Nút Karaoke **TẮT** thì quay về bảng chip chủ đề mặc định.
+
+## Cập nhật: thương hiệu SPLAYER
+- **Chỉ icon ngoài màn hình chính Android là YouTube nền đỏ** (`mipmap-*`). Mọi chỗ khác dùng logo/tên/wallpaper SPLAYER: header TV, banner TV (wallpaper), hộp thoại Thoát và Cập nhật (logo), icon + nền trang remote.
+- Wallpaper (`res/drawable-nodpi/sk_wallpaper.jpg`) hiện ở: màn khởi động (~1.8s), nền chờ / chuyển bài trong khung video MUSIC,KARAOKE, nền chờ + 3 giây đầu mỗi bài ở KARAOKE, nền mờ toàn giao diện TV (lớp phủ ~88%, chỉnh ở `wallDrawable(...)` trong `buildUi`), nền mờ trang remote (`assets/*/wallpaper.jpg`, lớp phủ 90% trong `styles.css`).

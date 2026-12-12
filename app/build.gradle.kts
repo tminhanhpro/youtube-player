@@ -19,7 +19,7 @@ android {
         targetSdk = 34
         versionCode = 100 + appMinor
         versionName = "1.$appMinor"
-        resValue("string", "app_name", "SPlayer")
+        resValue("string", "app_name", "SPLAYER")
     }
 
     buildFeatures {

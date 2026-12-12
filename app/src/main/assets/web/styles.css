@@ -386,3 +386,8 @@ body[data-tab="search"] main .linkcard{background:#1d2549;border-color:#52639c}
 .now-card{padding:10px}
 .now-card{--card:#1a2747;--line:#52639c}
 .now-card .row-item{background:transparent}
+
+/* wallpaper SPlayer mo phia sau noi dung + logo tren thanh tren cung */
+body{background:linear-gradient(color-mix(in srgb,var(--bg) 90%,transparent),color-mix(in srgb,var(--bg) 90%,transparent)),url(/static/wallpaper.jpg) center/cover no-repeat fixed;background-color:var(--bg)}
+:root[data-hc="1"] body{background:var(--bg)}
+.brand{width:32px;height:32px;object-fit:contain;flex:0 0 auto;margin-right:2px}
