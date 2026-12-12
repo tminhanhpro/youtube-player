@@ -4092,6 +4092,18 @@ class MainActivity : Activity(), IframeHost {
         body.addView(sv, lin(-1, p(430)))
         val d = showSheet(body, 560)
         catDialog = d
+        // Bam LEN khi da het muc tren cung cua bang: dong bang va tra con tro ve nut Danh Muc (di xuong roi van len va ra ngoai duoc)
+        d.setOnKeyListener { dd, keyCode, ev ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP && ev.action == KeyEvent.ACTION_DOWN) {
+                val f = dd.currentFocus
+                val up = f?.focusSearch(View.FOCUS_UP)
+                if (f == null || up == null || up === f) {
+                    dd.dismiss()
+                    catBtnView.requestFocus()
+                    true
+                } else false
+            } else false
+        }
         // Hien ngay duoi nut Danh Muc nhu menu tha xuong
         try {
             val loc = IntArray(2)
@@ -5863,7 +5875,8 @@ class MainActivity : Activity(), IframeHost {
                 }
             }
             // bang chu de xo xuong ngay duoi o nhap chu: bam la xem ngay (khong can go)
-            suggestBox.addView(buildTopicRow(), lin(-1, -2, b = 4))
+            // Karaoke BAT (che do MUSIC,KARAOKE): bang chip the loai de hat; TAT thi ve lai bang chip mac dinh
+            suggestBox.addView(if (karaokeOn && !ytMode) buildKaraokeChipRow() else buildTopicRow(), lin(-1, -2, b = 4))
             // o tim kiem dang trong: hien cac cum da tim + bai nghe gan day de chon thay vi go
             val qs = SearchHistory.load(c.settings.sp).take(5)
             val rec = PlayHistory.recent(4).filter { it.videoId !in habitIds }.take(2)
@@ -5996,6 +6009,42 @@ class MainActivity : Activity(), IframeHost {
             flow.addView(tv, lin(-2, p(56), r = 12, b = 10))
         }
         return flow
+    }
+
+    /** Chip the loai karaoke: (ten hien thi, tu khoa tim; null = Tat ca, "__sung" = bai da hat). */
+    private val KARAOKE_CHIPS: List<Pair<String, String?>> = listOf(
+        "Tất Cả" to null, "Đã Hát" to "__sung", "Tone Nam" to "tone nam", "Tone Nữ" to "tone nữ", "Song Ca" to "song ca",
+        "Bolero" to "bolero", "Remix" to "remix", "Nhạc Trẻ" to "nhạc trẻ", "Tiền Chiến" to "tiền chiến",
+        "Dân Ca" to "dân ca", "Thánh Ca" to "thánh ca", "Mùa Xuân" to "mùa xuân", "Nhạc Vàng" to "nhạc vàng",
+        "Trữ Tình" to "trữ tình", "Quê Hương" to "quê hương", "Nhạc Trịnh" to "nhạc Trịnh", "Nhạc Đỏ" to "nhạc đỏ",
+        "Cải Lương" to "cải lương", "Nhạc Hoa" to "nhạc Hoa", "Thiếu Nhi" to "thiếu nhi", "Giáng Sinh" to "giáng sinh",
+        "Beat Chuẩn" to "beat chuẩn"
+    )
+
+    /** Bang chip goi y the loai karaoke (hien khi nut Karaoke BAT va tro vao o tim kiem). */
+    private fun buildKaraokeChipRow(): View {
+        val wrap = LinearLayout(this)
+        wrap.orientation = LinearLayout.VERTICAL
+        wrap.addView(lbl("🎤 Thể loại karaoke · OK để chọn", 18, MUTED, true), lin(-2, -2, l = 8, b = 6))
+        val flow = FlowLayout(this)
+        for (kc in KARAOKE_CHIPS) {
+            val tv = lbl(kc.first, 25, TXT, true, 1)
+            tv.tag = "sugg"
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(p(26), 0, p(26), 0)
+            val strong = kc.second == null || kc.second == "__sung"
+            focusable(tv, box(if (strong) 0x55FF1744 else BTN, 28, 2, if (strong) RED else BTN_BORDER), box(FOCUS_CARD, 28, 4, CYAN))
+            tv.setOnClickListener {
+                when (kc.second) {
+                    "__sung" -> { stopEditing(true); hideSuggest(); showPlayedLog() }
+                    null -> pickQuery("karaoke")
+                    else -> pickQuery(kc.second!!)
+                }
+            }
+            flow.addView(tv, lin(-2, p(56), r = 12, b = 10))
+        }
+        wrap.addView(flow, lin(-1, -2))
+        return wrap
     }
 
     private val PHRASES = listOf("nhạc", "remix", "karaoke", "lyrics", "beat", "mới nhất", "không lời", "playlist")
@@ -6962,6 +7011,10 @@ class MainActivity : Activity(), IframeHost {
     private fun renderKaraokeBtn(on: Boolean) {
         karaokeOn = on
         for (k in karaokeBtns) skinKaraoke(k.first, on, k.second)
+        // Dang hien bang goi y cua o tim kiem trong: doi sang bang chip karaoke / bang chip mac dinh theo nut Karaoke
+        try {
+            if (suggestVisible && !suggestBox.hasFocus() && searchEt.text.toString().isBlank() && dialogs == 0) renderSuggest("", null, emptyList())
+        } catch (e: Throwable) { }
     }
 
     private fun dockKaraoke(): FrameLayout {
