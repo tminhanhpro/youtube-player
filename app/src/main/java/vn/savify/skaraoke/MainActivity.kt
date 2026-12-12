@@ -879,17 +879,69 @@ class MainActivity : Activity(), IframeHost {
             .show()
     }
 
+    private var exitShowing = false
+
+    /** Thong bao thoat: the DO to, chu lon, nam giua man hinh. */
     private fun confirmExit() {
-        val d = AlertDialog.Builder(this)
-            .setTitle("Thoát Karaoke? / Exit Karaoke?")
-            .setPositiveButton("Ở lại / Stay", null)
-            .setNegativeButton("Thoát / Exit") { _, _ ->
-                stopService(Intent(this, KaraokeService::class.java))
-                finish()
-            }
-            .create()
+        if (exitShowing || isFinishing || isDestroyed) return
+        exitShowing = true
+        val sc = (resources.displayMetrics.widthPixels / 1920f).coerceIn(0.4f, 2.5f)
+        fun q(v: Int) = (v * sc).toInt()
+        fun rr(color: Int, r: Int, stroke: Int = 0, sc2: Int = Color.WHITE) = GradientDrawable().also {
+            it.setColor(color); it.cornerRadius = q(r).toFloat(); if (stroke > 0) it.setStroke(q(stroke), sc2)
+        }
+        val d = android.app.Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.gravity = Gravity.CENTER_HORIZONTAL
+        card.background = rr(0xFFD32F2F.toInt(), 28, 5)
+        card.setPadding(q(44), q(36), q(44), q(36))
+        fun text(t: String, size: Int, color: Int) = TextView(this).also {
+            it.text = t; it.setTextColor(color); it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, q(size).toFloat())
+            it.typeface = Typeface.DEFAULT_BOLD; it.gravity = Gravity.CENTER
+        }
+        val logo = ImageView(this)
+        logo.setImageResource(R.drawable.logo_mark)
+        logo.adjustViewBounds = true
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        card.addView(logo, LinearLayout.LayoutParams(-2, q(120)))
+        card.addView(text(if (vi()) "THOÁT KARAOKE?" else "EXIT KARAOKE?", 46, Color.WHITE), LinearLayout.LayoutParams(-1, -2))
+        card.addView(
+            text(if (vi()) "Bài đang hát sẽ dừng lại" else "The current song will stop", 28, 0xFFFFE3E3.toInt()),
+            LinearLayout.LayoutParams(-1, -2).also { it.topMargin = q(10) }
+        )
+        fun bigBtn(label: String, textColor: Int, normal: Int, focus: Int, ring: Int, act: () -> Unit): TextView {
+            val b = text(label, 36, textColor)
+            b.isFocusable = true
+            b.isClickable = true
+            b.background = rr(normal, 20, 3)
+            b.setOnFocusChangeListener { v, f -> v.background = if (f) rr(focus, 20, 8, ring) else rr(normal, 20, 3) }
+            b.setOnClickListener { act() }
+            return b
+        }
+        val stay = bigBtn(if (vi()) "Ở LẠI" else "STAY", 0xFFD32F2F.toInt(), Color.WHITE, 0xFFFFEB3B.toInt(), Color.BLACK) { d.dismiss() }
+        val quit = bigBtn(if (vi()) "THOÁT" else "EXIT", Color.WHITE, 0xFF8E0000.toInt(), 0xFF5A0000.toInt(), Color.WHITE) {
+            d.dismiss()
+            stopService(Intent(this, KaraokeService::class.java))
+            finish()
+        }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.addView(stay, LinearLayout.LayoutParams(0, q(90), 1f).also { it.rightMargin = q(14) })
+        row.addView(quit, LinearLayout.LayoutParams(0, q(90), 1f))
+        card.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = q(26) })
+        d.setContentView(card)
+        d.setOnDismissListener { exitShowing = false }
+        d.setCancelable(true)
+        d.window?.let { w ->
+            w.setBackgroundDrawableResource(android.R.color.transparent)
+            w.setDimAmount(0.75f)
+            w.setGravity(Gravity.CENTER)
+            w.setLayout((resources.displayMetrics.widthPixels * 0.62f).toInt(), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        }
         d.show()
-        d.getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+        stay.post { stay.requestFocus() }
     }
 
     override fun onBackPressed() {
