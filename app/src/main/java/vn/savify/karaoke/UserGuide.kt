@@ -291,7 +291,7 @@ object UserGuide {
         val scroll = ScrollView(act)
         val content = LinearLayout(act)
         content.orientation = LinearLayout.VERTICAL
-        scroll.addView(content, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
         scroll.isFocusable = true
         scroll.isVerticalScrollBarEnabled = true
         scroll.setOnFocusChangeListener { v, f -> v.background = if (f) rr(0x14FFFFFF, 14, 3, 0xFFFFEB3B.toInt()) else null }
