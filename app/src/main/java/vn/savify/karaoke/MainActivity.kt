@@ -892,8 +892,12 @@ class MainActivity : Activity(), IframeHost {
         lt.addView(logo, lin(lw + p(8), lh + p(8)))
         val titleCol = LinearLayout(this)
         titleCol.orientation = LinearLayout.VERTICAL
-        titleCol.addView(lbl("YOUTUBE PLAYER", 30, TXT, true), lin(-2, -2))
-        titleCol.addView(lbl("Điều khiển bằng điện thoại", 15, MUTED), lin(-2, -2))
+        val nameImg = ImageView(this)
+        nameImg.setImageResource(R.drawable.name_mark)
+        nameImg.adjustViewBounds = true
+        nameImg.scaleType = ImageView.ScaleType.FIT_CENTER
+        nameImg.contentDescription = "SPlayer"
+        titleCol.addView(nameImg, lin(-2, p(40)))
         lt.addView(titleCol, lin(-2, -2, l = 14))
         row.addView(lt, lin(-2, p(68)))
 
@@ -1778,15 +1782,22 @@ class MainActivity : Activity(), IframeHost {
     private fun buildVideoBox() {
         videoBox = FrameLayout(this)
         videoBox.setBackgroundColor(Color.BLACK)
+        // Nen cho mac dinh (SPlayer): hien khi chua phat bai nao
+        idleBg = ImageView(this)
+        idleBg.scaleType = ImageView.ScaleType.CENTER_CROP
+        idleBg.setImageResource(R.drawable.sk_wallpaper)
+        idleBg.visibility = View.GONE
+        videoBox.addView(idleBg, FrameLayout.LayoutParams(-1, -1))
         surface = SurfaceView(this)
         surface.visibility = View.INVISIBLE
         videoBox.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
 
-        idle = lbl("", 22, MUTED, true)
+        idle = lbl("", 22, Color.WHITE, true)
         idle.gravity = Gravity.CENTER
-        idle.setPadding(p(20), 0, p(20), 0)
+        idle.setPadding(p(20), 0, p(20), p(10))
+        idle.setShadowLayer(8f, 0f, 2f, Color.BLACK)
         idle.visibility = View.GONE
-        videoBox.addView(idle, FrameLayout.LayoutParams(-1, -1))
+        videoBox.addView(idle, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         resTag = lbl("", 16, Color.WHITE, true)
         resTag.background = box(0x99000000.toInt(), 8)
@@ -1941,6 +1952,7 @@ class MainActivity : Activity(), IframeHost {
             (u.state == PState.IDLE || u.state == PState.ERROR || (u.state == PState.RESOLVING && !inSession))
         web?.visibility = if (showIframe) View.VISIBLE else View.GONE
         surface.visibility = if (showIframe || showBlank) View.INVISIBLE else View.VISIBLE
+        if (::idleBg.isInitialized) idleBg.visibility = if (showBlank) View.VISIBLE else View.GONE
 
         val msg: String? = when {
             u.message == "net" -> "Mất kết nối mạng, đang thử lại…"
@@ -5402,7 +5414,7 @@ class MainActivity : Activity(), IframeHost {
         )
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
-        body.addView(lbl("⚙  Cài đặt Youtube Player", 30, TXT, true), lin(-1, -2, b = 12))
+        body.addView(lbl("⚙  Cài đặt SPlayer", 30, TXT, true), lin(-1, -2, b = 12))
 
         // Do rong cot ten = ten dai nhat cua cot do -> nut BAT/TAT nam sat ngay sau ten, khong bi day ra xa
         val meter = lbl("", 21, TXT, true)
@@ -5571,7 +5583,7 @@ class MainActivity : Activity(), IframeHost {
             track(
                 AlertDialog.Builder(this)
                     .setTitle("Cho phép cài bản cập nhật")
-                    .setMessage("Android cần bạn bật \"Cho phép từ nguồn này\" cho Youtube Player một lần. Bật xong, quay lại và bấm Cập nhật lần nữa.")
+                    .setMessage("Android cần bạn bật \"Cho phép từ nguồn này\" cho SPlayer một lần. Bật xong, quay lại và bấm Cập nhật lần nữa.")
                     .setPositiveButton("Mở cài đặt") { _, _ ->
                         try { Updater.openInstallPermission(this) } catch (e: Throwable) { toast("Không mở được màn hình cấp quyền") }
                     }
@@ -5660,7 +5672,7 @@ class MainActivity : Activity(), IframeHost {
         card.background = box(0xFFD32F2F.toInt(), 28, 5, Color.WHITE)
         card.setPadding(p(44), p(36), p(44), p(36))
         fun centered(t: TextView): TextView { t.gravity = Gravity.CENTER; return t }
-        card.addView(centered(lbl("THOÁT YOUTUBE PLAYER?", 46, Color.WHITE, true)), lin(-1, -2))
+        card.addView(centered(lbl("THOÁT SPLAYER?", 46, Color.WHITE, true)), lin(-1, -2))
         card.addView(centered(lbl("Nhạc / video đang phát sẽ dừng lại", 28, 0xFFFFE3E3.toInt(), true)), lin(-1, -2, t = 10))
         fun bigBtn(text: String, textColor: Int, normal: Int, focus: Int, ring: Int, act: () -> Unit): TextView {
             val b = lbl(text, 36, textColor, true)
@@ -6839,6 +6851,7 @@ class MainActivity : Activity(), IframeHost {
     // ================================================================== CHE DO: MUSIC, KARAOKE | YOUTUBE
 
     private var ytMode = false
+    private lateinit var idleBg: ImageView
     private var ytWatching = false
     private var ytTab = "home"
     private var ytHomeKey = "home"   // chip dang sang khi o trang chu: home|foryou|hot|music|game|tech|live|anime|news
@@ -6950,10 +6963,47 @@ class MainActivity : Activity(), IframeHost {
         focusRow?.requestFocus()
     }
 
+    private class MusicResume(val id: String, val title: String, val channel: String, val dur: Int, val pos: Long, val paused: Boolean)
+    private var musicResume: MusicResume? = null
+
+    /** Roi MUSIC sang YOUTUBE: nho bai dang hat (vi tri, dang phat / tam dung) de quay lai thi hat tiep dung bai do. */
+    private fun rememberMusic() {
+        musicResume = null
+        val c = core ?: return
+        val cur = c.controller.currentItem() ?: return
+        val st = c.controller.ui.value.state
+        if (st != PState.PLAYING && st != PState.PAUSED) return
+        val pos = try { c.controller.player.currentPosition } catch (e: Throwable) { 0L }
+        musicResume = MusicResume(cur.videoId, cur.title, cur.channel, cur.durationSec, pos, st == PState.PAUSED)
+    }
+
+    /** Tu YOUTUBE ve MUSIC: neu giua chung co phat video YouTube lam doi bai thi phat lai bai cu tu vi tri cu; con khong thi cu hat tiep. */
+    private fun restoreMusic() {
+        val m = musicResume ?: return
+        musicResume = null
+        val c = core ?: return
+        if (c.controller.currentItem()?.videoId == m.id) return
+        playNowItem(m.id, m.title, m.channel, m.dur)
+        if (m.pos > 3000L || m.paused) {
+            scope.launch {
+                repeat(24) {
+                    delay(500)
+                    if (c.controller.currentItem()?.videoId == m.id && c.controller.ui.value.state == PState.PLAYING) {
+                        if (m.pos > 3000L) c.controller.seekTo(m.pos, 0L)
+                        if (m.paused) c.controller.pause()
+                        return@launch
+                    }
+                }
+            }
+        }
+    }
+
     private fun setUiMode(yt: Boolean) {
         if (ytMode == yt) return
         Settings(this).uiMode = if (yt) "yt" else "music"
+        if (yt) rememberMusic()
         applyUiMode(yt, false)
+        if (!yt) restoreMusic()
         toast(if (yt) "Chế độ YOUTUBE" else "Chế độ MUSIC, KARAOKE")
         modeBtnView.post { modeBtnView.requestFocus() }
     }

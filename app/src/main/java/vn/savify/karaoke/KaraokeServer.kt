@@ -171,7 +171,7 @@ class KaraokeServer(
             noteFailure(ip)
             if (uri == "/") {
                 val page = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>" +
-                    "<body style='font:20px sans-serif;padding:24px'><h2>Youtube Player</h2>" +
+                    "<body style='font:20px sans-serif;padding:24px'><h2>SPlayer</h2>" +
                     "<p>Hãy quét mã QR trên TV để kết nối.<br>Scan the QR code on the TV.</p></body>"
                 return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/html; charset=utf-8", page)
             }
