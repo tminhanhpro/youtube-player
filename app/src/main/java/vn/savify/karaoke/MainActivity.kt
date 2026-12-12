@@ -4093,12 +4093,12 @@ class MainActivity : Activity(), IframeHost {
         val d = showSheet(body, 560)
         catDialog = d
         // Bam LEN khi da het muc tren cung cua bang: dong bang va tra con tro ve nut Danh Muc (di xuong roi van len va ra ngoai duoc)
-        d.setOnKeyListener { dd, keyCode, ev ->
+        d.setOnKeyListener { _, keyCode, ev ->
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP && ev.action == KeyEvent.ACTION_DOWN) {
-                val f = dd.currentFocus
+                val f = d.currentFocus
                 val up = f?.focusSearch(View.FOCUS_UP)
                 if (f == null || up == null || up === f) {
-                    dd.dismiss()
+                    d.dismiss()
                     catBtnView.requestFocus()
                     true
                 } else false
