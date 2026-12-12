@@ -5452,6 +5452,11 @@ class MainActivity : Activity(), IframeHost {
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
         body.addView(lbl("⚙  Cài đặt SPLAYER", 30, TXT, true), lin(-1, -2, b = 12))
+        // Nut xanh la tren cung: Huong Dan Su Dung (mo thang tab cua che do dang dung)
+        body.addView(
+            UserGuide.button(this, 0, p(60), p(26).toFloat(), if (ytMode) 1 else 0) { UserGuide.show(this, if (ytMode) 1 else 0) },
+            lin(-1, p(60), b = 12)
+        )
 
         // Do rong cot ten = ten dai nhat cua cot do -> nut BAT/TAT nam sat ngay sau ten, khong bi day ra xa
         val meter = lbl("", 21, TXT, true)

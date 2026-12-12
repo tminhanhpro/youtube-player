@@ -240,3 +240,7 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 ## Cập nhật: thương hiệu SPLAYER
 - **Chỉ icon ngoài màn hình chính Android là YouTube nền đỏ** (`mipmap-*`). Mọi chỗ khác dùng logo/tên/wallpaper SPLAYER: header TV, banner TV (wallpaper), hộp thoại Thoát và Cập nhật (logo), icon + nền trang remote.
 - Wallpaper (`res/drawable-nodpi/sk_wallpaper.jpg`) hiện ở: màn khởi động (~1.8s), nền chờ / chuyển bài trong khung video MUSIC,KARAOKE, nền chờ + 3 giây đầu mỗi bài ở KARAOKE, nền mờ toàn giao diện TV (lớp phủ ~88%, chỉnh ở `wallDrawable(...)` trong `buildUi`), nền mờ trang remote (`assets/*/wallpaper.jpg`, lớp phủ 90% trong `styles.css`).
+
+## Hướng Dẫn Sử Dụng trong app
+- Đầu bảng **Cài đặt** (cả MUSIC,KARAOKE · YOUTUBE và KARAOKE) có nút xanh lá **📖 Hướng Dẫn Sử Dụng**: 3 tab theo 3 chế độ, mỗi tab giải thích từng nút trên giao diện + trong Cài đặt + remote điện thoại và có 1 kịch bản dùng đủ tính năng. Dùng ←/→ để đổi tab, ↓ để cuộn nội dung, nút ĐÓNG ở cuối.
+- Nội dung nằm ở mảng `SECTIONS` trong `app/src/main/java/vn/savify/karaoke/UserGuide.kt` (sửa chữ ở đó khi thêm/đổi nút).

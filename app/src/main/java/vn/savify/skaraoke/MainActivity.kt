@@ -30,6 +30,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import vn.savify.karaoke.R
+import vn.savify.karaoke.UserGuide
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import com.google.zxing.BarcodeFormat
@@ -838,6 +839,7 @@ class MainActivity : Activity(), IframeHost {
         overlayUntil = System.currentTimeMillis() + 60_000
         val s = c.settings
         val items = arrayOf(
+            "📖  Hướng Dẫn Sử Dụng",
             "Trình phát / Player: ${s.backend}",
             "Độ phân giải tối đa / Max resolution: ${s.maxHeight}p",
             "Dòng chữ Tiếp theo / Next-up ticker: ${s.tickerMode}",
@@ -845,18 +847,35 @@ class MainActivity : Activity(), IframeHost {
             "Ngôn ngữ trên TV / TV language: ${s.tvLang}",
             "Xong / Done"
         )
+        // Muc dau (Huong Dan Su Dung) to mau xanh la
+        val adapter = object : android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                if (position == 0) {
+                    v.setBackgroundColor(0xFF2E9E4F.toInt()); v.setTextColor(Color.WHITE); v.typeface = Typeface.DEFAULT_BOLD
+                } else {
+                    v.setBackgroundColor(Color.TRANSPARENT); v.setTextColor(Color.BLACK); v.typeface = Typeface.DEFAULT
+                }
+                return v
+            }
+        }
         AlertDialog.Builder(this)
             .setTitle("Cài đặt / Settings")
-            .setItems(items) { d, which ->
+            .setAdapter(adapter) { d, which ->
                 when (which) {
-                    0 -> s.backend = when (s.backend) { "AUTO" -> "EXOPLAYER"; "EXOPLAYER" -> "IFRAME"; else -> "AUTO" }
-                    1 -> c.controller.setMaxHeight(when (s.maxHeight) { 360 -> 480; 480 -> 720; 720 -> 1080; else -> 360 })
-                    2 -> s.tickerMode = when (s.tickerMode) { "ALWAYS" -> "LAST_30S"; "LAST_30S" -> "OFF"; else -> "ALWAYS" }
-                    3 -> s.seedAutoplay = !s.seedAutoplay
-                    4 -> s.tvLang = if (s.tvLang == "vi") "en" else "vi"
+                    0 -> {
+                        d.dismiss()
+                        UserGuide.show(this, 2) { showSettings() }
+                        return@setAdapter
+                    }
+                    1 -> s.backend = when (s.backend) { "AUTO" -> "EXOPLAYER"; "EXOPLAYER" -> "IFRAME"; else -> "AUTO" }
+                    2 -> c.controller.setMaxHeight(when (s.maxHeight) { 360 -> 480; 480 -> 720; 720 -> 1080; else -> 360 })
+                    3 -> s.tickerMode = when (s.tickerMode) { "ALWAYS" -> "LAST_30S"; "LAST_30S" -> "OFF"; else -> "ALWAYS" }
+                    4 -> s.seedAutoplay = !s.seedAutoplay
+                    5 -> s.tvLang = if (s.tvLang == "vi") "en" else "vi"
                     else -> {
                         d.dismiss()
-                        return@setItems
+                        return@setAdapter
                     }
                 }
                 d.dismiss()
