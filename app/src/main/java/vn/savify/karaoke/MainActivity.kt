@@ -7391,7 +7391,7 @@ class MainActivity : Activity(), IframeHost {
         c.addView(tcol, lin(0, -2, 1f, l = 12))
         c.tag = CardTag(h, idx)
         Img.load(iv, if (h.thumb.isNotEmpty()) h.thumb else Util.thumb(h.videoId))
-        c.setOnClickListener { ytPlay(h) }
+        c.setOnClickListener { ytPlayRelated(h) }
         c.setOnLongClickListener { showCardMenu(h); true }
         val pre = Runnable { if (h.kind == "video") core?.settings?.let { Resolver.prefetch(h.videoId, it.maxHeight) } }
         c.setOnFocusChangeListener { _, f -> if (f) c.postDelayed(pre, 350) else c.removeCallbacks(pre) }
@@ -7678,6 +7678,20 @@ class MainActivity : Activity(), IframeHost {
         ytLoadRelated(h)
     }
 
+    /**
+     * Bam video o cot "VIDEO LIEN QUAN": chi doi video trong khung phat (tieu de + phat),
+     * giu nguyen trang xem, danh sach lien quan va con tro de chon tiep bai khac.
+     */
+    private fun ytPlayRelated(h: SearchHit) {
+        if (core == null) return
+        if (!ytWatching) { ytPlay(h); return }
+        ytPlayAt = SystemClock.elapsedRealtime()
+        ytLastCur = h.videoId
+        ytWTitle.text = h.title
+        ytWChan.text = h.channel
+        playNowItem(h.videoId, h.title, h.channel, h.durationSec)
+    }
+
     private fun ytEnterWatch(h: SearchHit) {
         ytWatching = true
         ytWTitle.text = h.title
@@ -7722,6 +7736,8 @@ class MainActivity : Activity(), IframeHost {
                 ytRelBox.addView(ytRelCard(r, i++), lin(-1, -2, b = 10))
             }
             if (ytRelBox.childCount == 0) ytRelBox.addView(lbl("Chưa có video liên quan", 20, MUTED), lin(-1, -2, l = 8))
+            // lay san link 3 video dau de bam la phat ngay
+            core?.settings?.maxHeight?.let { mh -> list.filter { it.kind == "video" && it.videoId != id }.take(3).forEach { Resolver.prefetch(it.videoId, mh) } }
         }
     }
 
