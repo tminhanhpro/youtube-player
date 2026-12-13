@@ -57,6 +57,11 @@ class Settings(ctx: Context) {
         get() = sp.getInt("fullscreenSec", 5).coerceIn(0, 120)
         set(v) { sp.edit().putInt("fullscreenSec", v.coerceIn(0, 120)).apply() }
 
+    /** Giong fullscreenSec nhung rieng cho che do YOUTUBE (doc lap voi MUSIC); mac dinh lay theo gia tri cu. */
+    var fullscreenSecYt: Int
+        get() = sp.getInt("fullscreenSecYt", sp.getInt("fullscreenSec", 5)).coerceIn(0, 120)
+        set(v) { sp.edit().putInt("fullscreenSecYt", v.coerceIn(0, 120)).apply() }
+
     /** An ma QR tren TV (danh muc am nhac tu day len) */
     var qrHidden: Boolean
         get() = sp.getBoolean("qrHidden", false)

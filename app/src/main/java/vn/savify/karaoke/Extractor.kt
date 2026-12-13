@@ -284,6 +284,17 @@ object Resolver {
         return r
     }
 
+    private val inflight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Giai ma san luong khi nguoi dung dang tro vao video (nen bam OK la phat ngay, khong cho 2-3 giay). */
+    fun prefetch(id: String, maxH: Int) {
+        if (id.isEmpty() || id.startsWith("local:") || cached(id, maxH) != null) return
+        if (!inflight.add(id)) return
+        Thread {
+            try { resolve(id, maxH) } catch (e: Throwable) { } finally { inflight.remove(id) }
+        }.also { it.isDaemon = true }.start()
+    }
+
     fun invalidate(id: String) {
         cache.keys.removeAll { it.startsWith("$id|") }
     }

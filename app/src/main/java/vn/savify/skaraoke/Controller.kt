@@ -78,7 +78,13 @@ class Controller(
     val messages = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     fun message(sender: String, text: String) { messages.tryEmit(Pair(sender, text)) }
 
-    val player: ExoPlayer = ExoPlayer.Builder(app)
+    val player: ExoPlayer = ExoPlayer.Builder(
+        app,
+        // Sony/Bravia hay het bo giai ma phan cung (loi MediaCodec 0xfffffff4): tu chuyen sang bo giai ma khac thay vi bao loi
+        androidx.media3.exoplayer.DefaultRenderersFactory(app)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+    )
         .setLoadControl(
             DefaultLoadControl.Builder()
                 // dem nhieu hon (30-60 giay) de khong bi dung khi mang chap chon; bat dau/tiep tuc phat som hon

@@ -163,11 +163,17 @@ class Controller(
         }
     }
 
-    val player: ExoPlayer = ExoPlayer.Builder(app)
+    val player: ExoPlayer = ExoPlayer.Builder(
+        app,
+        // Sony/Bravia hay het bo giai ma phan cung (loi MediaCodec 0xfffffff4): tu chuyen sang bo giai ma khac thay vi bao loi
+        androidx.media3.exoplayer.DefaultRenderersFactory(app)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+    )
         .setLoadControl(
             DefaultLoadControl.Builder()
                 // dem nhieu hon (30-60 giay) de khong bi dung khi mang chap chon; bat dau/tiep tuc phat som hon
-                .setBufferDurationsMs(30_000, 60_000, 2_000, 4_000)
+                .setBufferDurationsMs(30_000, 60_000, 1_000, 3_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )

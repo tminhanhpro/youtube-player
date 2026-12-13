@@ -1688,20 +1688,24 @@ class MainActivity : Activity(), IframeHost {
         return dockRow(listOf(dockKaraoke(), folder, dl, qr, gear, theme))
     }
 
+    /** So giay tu phong lon: MUSIC va YOUTUBE co gia tri rieng, doc lap nhau. */
+    private fun fsSecOf(s: Settings): Int = if (ytMode) s.fullscreenSecYt else s.fullscreenSec
+    private fun setFsSec(s: Settings, v: Int) { if (ytMode) s.fullscreenSecYt = v else s.fullscreenSec = v }
+
     /** Doi so giay tu phong lon video: 3 -> 5 -> 10 -> 15 -> 30 -> 60 -> TAT (dung chung voi Cai dat). */
     private fun cycleFullscreenSec(announce: Boolean = true) {
         val s = core?.settings ?: return
         val opts = intArrayOf(3, 5, 10, 15, 30, 60, 0)
-        val cur = opts.indexOf(s.fullscreenSec)
-        s.fullscreenSec = opts[(cur + 1) % opts.size]
+        val cur = opts.indexOf(fsSecOf(s))
+        setFsSec(s, opts[(cur + 1) % opts.size])
         lastControlAt = SystemClock.elapsedRealtime()
         refreshFsBtn()
-        if (announce) toast(if (s.fullscreenSec == 0) "Tự phóng lớn video: TẮT" else "Tự phóng lớn video sau ${s.fullscreenSec} giây không bấm phím")
+        if (announce) toast(if (fsSecOf(s) == 0) "Tự phóng lớn video: TẮT" else "Tự phóng lớn video sau ${fsSecOf(s)} giây không bấm phím")
     }
 
     /** Ve lai so giay thuc te trong nut (TAT thi hien chu TAT). */
     private fun refreshFsBtn() {
-        val sec = core?.settings?.fullscreenSec ?: return
+        val sec = core?.settings?.let { fsSecOf(it) } ?: return
         if (::fsBtn.isInitialized) {
             if (sec == 0) {
                 fsNum.text = "TẮT"
@@ -3746,7 +3750,7 @@ class MainActivity : Activity(), IframeHost {
      * 5 giay cuoi hien so dem nguoc 5 -> 0 o giua video nho.
      */
     private fun autoFullscreenCheck(c: Core) {
-        val fsSec = c.settings.fullscreenSec
+        val fsSec = fsSecOf(c.settings)
         val eligible = fsSec > 0 && !fullscreen && lastUi.state == PState.PLAYING && dialogs == 0 && !searchEt.hasFocus() &&
             !(ytMode && !ytWatching)
         if (!eligible) {
@@ -5438,7 +5442,7 @@ class MainActivity : Activity(), IframeHost {
                 s.gridCols = when (s.gridCols) { 1 -> 2; 2 -> 3; 3 -> 4; else -> 1 }
                 applyGridCols(s.gridCols)
             },
-            SRow("Tự phóng lớn video sau", { if (s.fullscreenSec == 0) "TẮT" else "${s.fullscreenSec} giây" }) { cycleFullscreenSec(false) },
+            SRow(if (ytMode) "Tự phóng lớn video sau (YouTube)" else "Tự phóng lớn video sau (Music)", { if (fsSecOf(s) == 0) "TẮT" else "${fsSecOf(s)} giây" }) { cycleFullscreenSec(false) },
             SRow("Tự đồng bộ mỗi", { fmtSyncSec(s.syncSec) }) {
                 val opts = intArrayOf(30, 60, 120, 300, 600, 1800)
                 val i = opts.indexOf(s.syncSec)
@@ -7083,6 +7087,7 @@ class MainActivity : Activity(), IframeHost {
         } else {
             dash.post { applyVideoBox(); fitSurface() }
         }
+        refreshFsBtn()   // so giay tu phong lon rieng cho tung che do
     }
 
     private fun rebuildQuickBar() {
@@ -7351,8 +7356,10 @@ class MainActivity : Activity(), IframeHost {
         Img.load(iv, if (h.thumb.isNotEmpty()) h.thumb else Util.thumb(h.videoId))
         c.setOnClickListener { ytPlay(h) }
         c.setOnLongClickListener { if (isPl) showPlaylistMenu(h) else showCardMenu(h); true }
+        val pre = Runnable { if (h.kind == "video") core?.settings?.let { Resolver.prefetch(h.videoId, it.maxHeight) } }
         c.setOnFocusChangeListener { _, f ->
             if (f && ytCards.indexOf(c) >= ytCards.size - ytCols * 2) ytMoreFn?.invoke()
+            if (f) c.postDelayed(pre, 350) else c.removeCallbacks(pre)   // dung lai >0,35s moi giai ma san
         }
         return c
     }
@@ -7386,6 +7393,8 @@ class MainActivity : Activity(), IframeHost {
         Img.load(iv, if (h.thumb.isNotEmpty()) h.thumb else Util.thumb(h.videoId))
         c.setOnClickListener { ytPlay(h) }
         c.setOnLongClickListener { showCardMenu(h); true }
+        val pre = Runnable { if (h.kind == "video") core?.settings?.let { Resolver.prefetch(h.videoId, it.maxHeight) } }
+        c.setOnFocusChangeListener { _, f -> if (f) c.postDelayed(pre, 350) else c.removeCallbacks(pre) }
         return c
     }
 
