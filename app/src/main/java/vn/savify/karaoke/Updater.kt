@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
  * Co ban moi khi N (tren GitHub) > N (dang cai).
  */
 object Updater {
-    const val REPO = "tminhanhpro/youtube-player"
+    const val REPO = "bichvo1964/youtube-player-android"
 
     class Info(val tag: String, val minor: Int, val apkUrl: String?, val pageUrl: String, val notes: String)
 

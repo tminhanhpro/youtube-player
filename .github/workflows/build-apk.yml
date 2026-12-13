@@ -72,9 +72,21 @@ jobs:
           name: youtube-player-apk
           path: youtube-player.apk
 
-      - name: Tao ban phat hanh (tai truc tiep tu muc Releases)
+      - name: Kiem tra khoa phat hanh (RELEASE_TOKEN)
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::error::Chua co secret RELEASE_TOKEN (Settings > Secrets and variables > Actions). Token can quyen Contents: read and write tren bichvo1964/youtube-player-android"
+            exit 1
+          fi
+
+      # Ban phat hanh dua len repo cong khai rieng (khong chua ma nguon); app cap nhat tu repo nay
+      - name: Tao ban phat hanh (repo bichvo1964/youtube-player-android)
         uses: softprops/action-gh-release@v2
         with:
+          repository: bichvo1964/youtube-player-android
+          token: ${{ secrets.RELEASE_TOKEN }}
           tag_name: v1.${{ steps.ver.outputs.minor }}
           name: SPLAYER v1.${{ steps.ver.outputs.minor }}
           body: Tai file youtube-player.apk ben duoi, copy vao USB hoac gui sang TV de cai.
