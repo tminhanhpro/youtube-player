@@ -188,6 +188,17 @@ class IconView(ctx: Context, var kind: String, var color: Int = Color.WHITE) : V
                     c.drawLine(11f, 11.2f, 12.4f, 10f, line)
                 }
             }
+            "shuffle" -> {
+                // 2 mui ten bat cheo (xao tron)
+                val a = Path()
+                a.moveTo(3f, 7f); a.lineTo(7f, 7f); a.cubicTo(12f, 7f, 12f, 17f, 17f, 17f); a.lineTo(18f, 17f)
+                c.drawPath(a, line)
+                val b = Path()
+                b.moveTo(3f, 17f); b.lineTo(7f, 17f); b.cubicTo(12f, 17f, 12f, 7f, 17f, 7f); b.lineTo(18f, 7f)
+                c.drawPath(b, line)
+                tri(c, 17.5f, 3.5f, 22f, 7f, 17.5f, 10.5f)
+                tri(c, 17.5f, 13.5f, 22f, 17f, 17.5f, 20.5f)
+            }
             "chevron" -> {
                 val a = Path()
                 a.moveTo(6f, 9f); a.lineTo(12f, 15f); a.lineTo(18f, 9f)

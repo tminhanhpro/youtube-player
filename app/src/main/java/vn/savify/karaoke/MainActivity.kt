@@ -211,6 +211,8 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var nowFavBtn: View
     private lateinit var nowFavIcon: IconView
     private lateinit var repeatIcon: IconView
+    private lateinit var shuffleIcon: IconView
+    private lateinit var shuffleBtn: View
     private lateinit var volSlider: SliderView
     private var dlDialog: AlertDialog? = null
     private var dlProgBox: LinearLayout? = null
@@ -577,6 +579,7 @@ class MainActivity : Activity(), IframeHost {
             }
         })
         coreJobs.add(scope.launch { c.controller.repeatMode.collect { renderRepeat(it) } })
+        coreJobs.add(scope.launch { c.controller.shuffle.collect { renderShuffle(it) } })
         coreJobs.add(scope.launch { Downloads.changed.collect { onDownloadsChanged() } })
         coreJobs.add(scope.launch { c.controller.reactions.collect { react.fire(it) } })
         coreJobs.add(scope.launch { c.controller.messages.collect { msgView.show(it.first, it.second) } })
@@ -1453,6 +1456,21 @@ class MainActivity : Activity(), IframeHost {
         )
     }
 
+    private fun renderShuffle(on: Boolean) {
+        if (!::shuffleIcon.isInitialized) return
+        shuffleIcon.set("shuffle", if (on) RED else MUTED)
+        focusable(
+            shuffleBtn,
+            if (!on) box(PANEL2, 24, 2, BORDER) else box(0x33FF1744, 24, 2, RED),
+            box(BTN2, 24, 4, CYAN)
+        )
+    }
+
+    private fun toggleShuffleUi() {
+        val on = core?.controller?.toggleShuffle() ?: return
+        toast(if (on) "Phát ngẫu nhiên: BẬT" else "Phát ngẫu nhiên: TẮT")
+    }
+
     private fun buildRight(): View {
         val now = LinearLayout(this)
         now.orientation = LinearLayout.VERTICAL
@@ -1538,7 +1556,11 @@ class MainActivity : Activity(), IframeHost {
         }
         repeatBtn = b6.first
         repeatIcon = b6.second
-        val bs2 = listOf(bf.first, b5.first, b6.first)
+        val b5s = tbtn("shuffle", false) { toggleShuffleUi() }
+        shuffleBtn = b5s.first
+        shuffleIcon = b5s.second
+        b5s.first.contentDescription = "Phát ngẫu nhiên"
+        val bs2 = listOf(bf.first, b5.first, b5s.first, b6.first)
         bs2.forEach { ctr2.addView(it, lin(0, p(70), 1f, r = 8)) }
         val bSim = lbl("🎯 Giống", 20, TXT, true, 1)
         bSim.gravity = Gravity.CENTER
@@ -1552,6 +1574,7 @@ class MainActivity : Activity(), IframeHost {
         ctr2.addView(bSim, lin(0, p(70), 1f))
         now.addView(ctr2, lin(-1, -2, t = 12))
         renderRepeat(0)
+        renderShuffle(core?.controller?.shuffle?.value ?: false)
         renderNowFav()
 
         // Am luong: [-] ---o--- [+]
@@ -7769,6 +7792,7 @@ class MainActivity : Activity(), IframeHost {
             Spec(null, "🔔", 0xFF00838F.toInt(), "Đăng ký") { ytOpenTab("subs") },
             Spec(null, "📚", 0xFF6D4C41.toInt(), "Thư viện") { ytOpenTab("lib") },
             Spec("gear", null, 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() },
+            Spec("shuffle", null, 0xFF00897B.toInt(), "Phát ngẫu nhiên") { toggleShuffleUi() },
             Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
         ) else listOf(
             Spec("search", null, 0xFFC62828.toInt(), "Tìm kiếm") { editBox.requestFocus() },
@@ -7781,6 +7805,7 @@ class MainActivity : Activity(), IframeHost {
             Spec("power", null, 0xFF455A64.toInt(), "Tắt màn hình") { blackoutOn() },
             Spec(null, "🏠", 0xFF5E35B1.toInt(), "Trang chủ") { showHome() },
             Spec("karaoke", null, 0xFFE53935.toInt(), "Karaoke") { toggleKaraokeFromTv() },
+            Spec("shuffle", null, 0xFF00897B.toInt(), "Phát ngẫu nhiên") { toggleShuffleUi() },
             Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
         )
         val r = if (specs.size > 8) p(128) else p(112)
