@@ -116,14 +116,6 @@ class Controller(
         return repeatMode.value
     }
 
-    // ---- phat ngau nhien: bai ke tiep la 1 bai bat ky trong hang doi (khong theo thu tu) ----
-    val shuffle = MutableStateFlow(false)
-    fun toggleShuffle(): Boolean {
-        shuffle.value = !shuffle.value
-        prefetchedId = null
-        return shuffle.value
-    }
-
     /** Am luong hien tai 0..100 (de thanh truot tren TV hien thi). */
     fun currentVolume(): Int = volume
 
@@ -805,7 +797,6 @@ class Controller(
 
     /** Lay san link bai ke tiep ngay khi no len dau hang doi, de bam chuyen bai la phat lien. */
     private fun prefetchHead() {
-        if (shuffle.value && queue.size > 1) return   // ngau nhien: chua biet bai nao, khong lay san
         val next = queue.firstOrNull() ?: return
         if (prefetchedId == next.videoId || settings.backend == "IFRAME") return
         prefetchedId = next.videoId
@@ -846,7 +837,7 @@ class Controller(
         resolveJob?.cancel()
         retryJob?.cancel()
         current?.status = "DONE"
-        val next = if (queue.isNotEmpty()) queue.removeAt(if (shuffle.value && queue.size > 1) kotlin.random.Random.nextInt(queue.size) else 0) else seedNext()
+        val next = if (queue.isNotEmpty()) queue.removeAt(0) else seedNext()
         if (next == null) {
             current = null
             state = PState.IDLE

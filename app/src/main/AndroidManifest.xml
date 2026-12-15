@@ -19,6 +19,7 @@
     <application
         android:name=".KaraokeApp"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:hasFragileUserData="true"
         android:banner="@drawable/banner_yt"
         android:icon="@mipmap/ic_launcher"
@@ -65,6 +66,14 @@
             android:name=".KaraokeService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- ===== Che do 4: STIVI (xem truyen hinh, WebView, assets/stivi) ===== -->
+        <activity
+            android:name=".StiviActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize|uiMode" />
 
         <!-- ===== Che do KARAOKE: ban sao nguyen si cua s-karaoke (package vn.savify.skaraoke), chay nhu man hinh rieng ===== -->
         <activity

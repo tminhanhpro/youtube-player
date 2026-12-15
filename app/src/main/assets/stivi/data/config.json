@@ -1,0 +1,13 @@
+{
+  "kiemTra": true,
+  "boKenh": ["TH Lâm Đồng 3", "TH An Giang 3"],
+  "remoteUrl": "https://gist.githubusercontent.com/quanghuyhh/3caf2d5809d12fe932f7ca30db51d6f8/raw/tv.m3u8",
+  "updateUrl": "",
+  "sourcesUrl": "data/sources.json",
+  "extraUrls": [
+    "https://raw.githubusercontent.com/hoiquanclick/hoiquan/refs/heads/main/vip.m3u",
+    "http://gg.gg/coocaa",
+    "https://gist.githubusercontent.com/vuivekhoc-star/660b048e544d11362c3ef32f1a138d48/raw/iptv.m3u",
+    "https://raw.githubusercontent.com/giangnam0201/All-In-One-IPTV/main/channels.m3u"
+  ]
+}

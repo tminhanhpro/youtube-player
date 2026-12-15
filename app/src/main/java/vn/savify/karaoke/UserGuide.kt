@@ -73,7 +73,7 @@ object UserGuide {
                     "Khung ĐANG PHÁT (bên phải)",
                     "• Màn hình nhỏ: nút ⛶ phóng to toàn màn hình. Bấm INFO / Vàng / CH+ để phóng to ngay, bấm phím bất kỳ để thu nhỏ.\n" +
                         "• Thanh tiến trình: chọn bằng remote, ←/→ tua 10 giây, giữ để tua nhanh dần.\n" +
-                        "• Nút điều khiển: lùi 10s · phát/tạm dừng · bài kế · tiến 10s · ❤ yêu thích bài này · phát lại từ đầu · phát ngẫu nhiên (bật: bài kế là 1 bài bất kỳ trong hàng đợi; cũng có trên vòng tròn CH+/CH−) · lặp lại (tắt → 1 bài → cả hàng đợi) · 🎯 Giống (bài liên quan).\n" +
+                        "• Nút điều khiển: lùi 10s · phát/tạm dừng · bài kế · tiến 10s · ❤ yêu thích bài này · phát lại từ đầu · lặp lại (tắt → 1 bài → cả hàng đợi) · 🎯 Giống (bài liên quan).\n" +
                         "• Thanh âm lượng: chính là âm lượng hệ thống của TV, đồng bộ với phím VOL.\n" +
                         "• Hàng nút 1: 🏠 · ❤ · ẩn/hiện hàng chờ · số giây tự phóng lớn (bấm để đổi 3/5/10/15/30/60/TẮT) · ⏻ · 🕘 Bài đã phát (nhật ký, lọc, phát lại, xoá nhật ký).\n" +
                         "• Hàng nút 2: 📁 Nhạc trong máy (phát file mp3, mp4… hoặc thư mục) · ⬇ Tải sẵn (tải Yêu thích / hàng đợi về máy để phát không cần mạng) · QR (hiện mã kết nối điện thoại) · ⚙ Cài đặt · ◐ giao diện Sáng/Tối."

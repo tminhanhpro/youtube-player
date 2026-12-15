@@ -211,8 +211,6 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var nowFavBtn: View
     private lateinit var nowFavIcon: IconView
     private lateinit var repeatIcon: IconView
-    private lateinit var shuffleIcon: IconView
-    private lateinit var shuffleBtn: View
     private lateinit var volSlider: SliderView
     private var dlDialog: AlertDialog? = null
     private var dlProgBox: LinearLayout? = null
@@ -463,6 +461,11 @@ class MainActivity : Activity(), IframeHost {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
+        // Ve tu STIVI: neu chon MUSIC hoac YOUTUBE trong menu cua STivi thi doi giao dien cho khop
+        try {
+            val wantYt = Settings(this).uiMode == "yt"
+            if (wantYt != ytMode) applyUiMode(wantYt, false)
+        } catch (e: Throwable) { }
         web?.onResume()
     }
 
@@ -579,7 +582,6 @@ class MainActivity : Activity(), IframeHost {
             }
         })
         coreJobs.add(scope.launch { c.controller.repeatMode.collect { renderRepeat(it) } })
-        coreJobs.add(scope.launch { c.controller.shuffle.collect { renderShuffle(it) } })
         coreJobs.add(scope.launch { Downloads.changed.collect { onDownloadsChanged() } })
         coreJobs.add(scope.launch { c.controller.reactions.collect { react.fire(it) } })
         coreJobs.add(scope.launch { c.controller.messages.collect { msgView.show(it.first, it.second) } })
@@ -1456,21 +1458,6 @@ class MainActivity : Activity(), IframeHost {
         )
     }
 
-    private fun renderShuffle(on: Boolean) {
-        if (!::shuffleIcon.isInitialized) return
-        shuffleIcon.set("shuffle", if (on) RED else MUTED)
-        focusable(
-            shuffleBtn,
-            if (!on) box(PANEL2, 24, 2, BORDER) else box(0x33FF1744, 24, 2, RED),
-            box(BTN2, 24, 4, CYAN)
-        )
-    }
-
-    private fun toggleShuffleUi() {
-        val on = core?.controller?.toggleShuffle() ?: return
-        toast(if (on) "Phát ngẫu nhiên: BẬT" else "Phát ngẫu nhiên: TẮT")
-    }
-
     private fun buildRight(): View {
         val now = LinearLayout(this)
         now.orientation = LinearLayout.VERTICAL
@@ -1556,11 +1543,7 @@ class MainActivity : Activity(), IframeHost {
         }
         repeatBtn = b6.first
         repeatIcon = b6.second
-        val b5s = tbtn("shuffle", false) { toggleShuffleUi() }
-        shuffleBtn = b5s.first
-        shuffleIcon = b5s.second
-        b5s.first.contentDescription = "Phát ngẫu nhiên"
-        val bs2 = listOf(bf.first, b5.first, b5s.first, b6.first)
+        val bs2 = listOf(bf.first, b5.first, b6.first)
         bs2.forEach { ctr2.addView(it, lin(0, p(70), 1f, r = 8)) }
         val bSim = lbl("🎯 Giống", 20, TXT, true, 1)
         bSim.gravity = Gravity.CENTER
@@ -1574,7 +1557,6 @@ class MainActivity : Activity(), IframeHost {
         ctr2.addView(bSim, lin(0, p(70), 1f))
         now.addView(ctr2, lin(-1, -2, t = 12))
         renderRepeat(0)
-        renderShuffle(core?.controller?.shuffle?.value ?: false)
         renderNowFav()
 
         // Am luong: [-] ---o--- [+]
@@ -7015,6 +6997,30 @@ class MainActivity : Activity(), IframeHost {
             body.addView(r, lin(-1, p(76), t = 10))
         }
         opt("▶", "YOUTUBE", "Xem video kiểu YouTube", true)
+        // Che do 4: STIVI - xem truyen hinh truc tuyen, mo thanh man hinh rieng (StiviActivity); Back 2 lan hoac menu Che do trong STivi de quay ve day
+        run {
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(p(18), 0, p(18), 0)
+            focusable(r, box(PANEL2, 22, 2, BORDER), box(FOCUS, 22, 3, CYAN))
+            r.addView(lbl("📺", 30, Color.WHITE, true), lin(-2, -2))
+            val tc = LinearLayout(this)
+            tc.orientation = LinearLayout.VERTICAL
+            tc.addView(lbl("STIVI", 22, TXT, true, 1), lin(-1, -2))
+            tc.addView(lbl("Xem truyền hình trực tuyến", 16, MUTED, false, 1), lin(-1, -2, t = 2))
+            r.addView(tc, lin(0, -2, 1f, l = 14))
+            r.setOnClickListener {
+                dlg?.dismiss()
+                try { core?.controller?.pause() } catch (e: Throwable) { }
+                try {
+                    startActivity(Intent(this, StiviActivity::class.java))
+                } catch (e: Throwable) {
+                    toast("Không mở được chế độ STIVI")
+                }
+            }
+            body.addView(r, lin(-1, p(76), t = 10))
+        }
         val d = showSheet(body, 520)
         dlg = d
         try {
@@ -7792,7 +7798,6 @@ class MainActivity : Activity(), IframeHost {
             Spec(null, "🔔", 0xFF00838F.toInt(), "Đăng ký") { ytOpenTab("subs") },
             Spec(null, "📚", 0xFF6D4C41.toInt(), "Thư viện") { ytOpenTab("lib") },
             Spec("gear", null, 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() },
-            Spec("shuffle", null, 0xFF00897B.toInt(), "Phát ngẫu nhiên") { toggleShuffleUi() },
             Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
         ) else listOf(
             Spec("search", null, 0xFFC62828.toInt(), "Tìm kiếm") { editBox.requestFocus() },
@@ -7805,7 +7810,6 @@ class MainActivity : Activity(), IframeHost {
             Spec("power", null, 0xFF455A64.toInt(), "Tắt màn hình") { blackoutOn() },
             Spec(null, "🏠", 0xFF5E35B1.toInt(), "Trang chủ") { showHome() },
             Spec("karaoke", null, 0xFFE53935.toInt(), "Karaoke") { toggleKaraokeFromTv() },
-            Spec("shuffle", null, 0xFF00897B.toInt(), "Phát ngẫu nhiên") { toggleShuffleUi() },
             Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
         )
         val r = if (specs.size > 8) p(128) else p(112)

@@ -1,0 +1,7 @@
+{
+  "sources": [
+    { "name": "Gist vuivekhoc (K+, VTVcab, SCTV)", "url": "https://gist.githubusercontent.com/vuivekhoc-star/660b048e544d11362c3ef32f1a138d48/raw/iptv.m3u" },
+    { "name": "All-In-One-IPTV (giangnam0201)", "url": "https://raw.githubusercontent.com/giangnam0201/All-In-One-IPTV/main/channels.m3u" },
+    { "name": "iptv-org Việt Nam", "url": "https://iptv-org.github.io/iptv/countries/vn.m3u" }
+  ]
+}

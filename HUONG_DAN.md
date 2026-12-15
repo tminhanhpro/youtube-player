@@ -244,3 +244,9 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 ## Hướng Dẫn Sử Dụng trong app
 - Đầu bảng **Cài đặt** (cả MUSIC,KARAOKE · YOUTUBE và KARAOKE) có nút xanh lá **📖 Hướng Dẫn Sử Dụng**: 3 tab theo 3 chế độ, mỗi tab giải thích từng nút trên giao diện + trong Cài đặt + remote điện thoại và có 1 kịch bản dùng đủ tính năng. Dùng ←/→ để đổi tab, ↓ để cuộn nội dung, nút ĐÓNG ở cuối.
 - Nội dung nằm ở mảng `SECTIONS` trong `app/src/main/java/vn/savify/karaoke/UserGuide.kt` (sửa chữ ở đó khi thêm/đổi nút).
+
+## Chế độ 4: STIVI (xem truyền hình trực tuyến)
+- Menu **Chế độ** (nút tím ở thanh trên) có thêm mục **📺 STIVI**: mở màn hình riêng chạy giao diện STivi (133 kênh) trong WebView. Code: `StiviActivity.kt`, giao diện: `app/src/main/assets/stivi/`.
+- Phím remote: Lên/Xuống hoặc CH+/CH- đổi kênh · Trái mở danh sách kênh · OK ngắn hiện thông tin · **giữ OK** hoặc MENU/Xanh dương mở menu (chế độ, chất lượng, tỷ lệ hình, hẹn giờ…) · Đỏ yêu thích · Xanh lá đổi nhóm · Vàng kênh trước · Back 2 lần để thoát về app.
+- Trong menu của STivi chọn MUSIC, KARAOKE hoặc YOUTUBE sẽ quay về app ở chế độ đó. Vào STIVI thì nhạc đang phát tạm dừng.
+- Danh sách kênh: dùng bản nhúng `assets/stivi/data/channels.json`, tự thử tải mới từ link trong `data/config.json` (cần mạng). Trên Android không có AVPlay của Samsung nên phát bằng thẻ `<video>`; khả năng phát HLS tuỳ WebView của từng box.
