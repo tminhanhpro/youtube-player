@@ -95,12 +95,20 @@
 
   /* Dot sua link 15/12 (theo nhat ky loi tren TV). xoa: het link -> bo han. thay: link moi (thay toan bo link cu).
    * Ap dung cho moi nguon (M3U tai tu link, ban sao da luu, ban nhung). Doi `id` moi lan sua de TV lam lai danh sach kiem tra. */
+  /* Mau link du phong: freem3u (TV da phat duoc), evgcdn/sonlatv (cung ma kenh voi mediatech nhung khong bi chan 403), tv360 (vmttv), toiyeuvietnam. */
+  function fm(v) { return 'https://freem3u.xyz/api/live/play.m3u8?vid=' + v; }
+  function evg(id) { return 'https://live-hq.evgcdn.net/live/' + id + '/chunklist.m3u8'; }
+  function mtc(id) { return 'https://live.mediatech.vn/live/' + id + '/chunklist.m3u8'; }
+  function tv360(slug) { return 'https://vmttv.dpdns.org/tv360/?id=' + slug; }
+  function tyv(slug) { return 'https://toiyeuvietnam.dpdns.org/KhongKinhDoanhTrenLinkNay/' + slug + '/KenhCoBan.m3u8'; }
+  function vtvgo(n) { return ['https://vmttv.dpdns.org/VTVGo/?sctv' + n, 'https://vtvgolive-sctvdrm.vtvdigital.vn/manifest/sctv' + n + '/master.m3u8', 'https://hoiquan.dpdns.org/VTVGo/?sctv' + n, tyv('sctv' + n), 'https://toiyeuvietnam.dpdns.org/OnliveTV/sctv' + n + '/Free.m3u8']; }
+  var TNINH = [fm(72), tyv('tay-ninh-1'), tv360('tay-ninh-1'), evg('2851dd3d9016ac74d84b0c4a7a659f76891'), evg('2851dc2c9af68834814a89e61db0faee561')];   // evgcdn cua Tay Ninh chi co tieng, khong co hinh -> de cuoi
   var DOT = {
-    id: '1512e',
+    id: '1512g',
     truoc: { 'TVB VIỆT NAM': 'ON Vie Giải Trí' },   // chuyen kenh toi ngay tren kenh khac
-    giu: ["TH Thừa Thiên Huế"],   // giu nguyen vi tri, loi cung khong keo len dau
+    giu: [],   // giu nguyen vi tri, loi cung khong keo len dau
     cuoi: ["KiX"],   // xuong cuoi danh sach, khong keo len dau nua
-    dau: [],   // kenh can kiem tra lai, dua len dau
+    dau: ["SCTV1", "SCTV3", "SCTV12", "SCTV14", "SCTV16", "SCTV18", "TH Vĩnh Long 5", "Vĩnh Long 5", "TH Tây Ninh 1", "Tây Ninh", "TH Thừa Thiên Huế", "TH Quảng Ngãi", "TH Bắc Ninh", "TH Cao Bằng", "TH Hải Phòng 1", "TH Hải Phòng 3", "TH Hưng Yên", "TH Ninh Bình", "TH Nghệ An", "TH Phú Thọ", "TH Sơn La"],   // kenh loi: doi link moi, dua len dau de thu
     xoa: ["Da Vinci", "SCTV5", "SCTV8", "SCTV10", "SCTV21", "SCTV Phim TH", "TH An Giang 2", "An Giang 2", "ON O2TV", "O2TV", "ON Phim Việt", "TH Tuyên Quang", "Tuyên Quang", "Thừa Thiên Huế"],
     thay: {
       "Thanh Hóa": ["https://freem3u.xyz/api/live/play.m3u8?vid=89"],
@@ -110,9 +118,25 @@
       "TH Hà Tĩnh": ["https://freem3u.xyz/api/live/play.m3u8?vid=58"],
       "TH Lai Châu": ["https://freem3u.xyz/api/live/play.m3u8?vid=68"],
       "TH Quảng Ninh 1": ["https://cdn.baoquangninh.vn/live/285f5e4256ea38d48eebdc6175909c847fe/chunklist.m3u8", "http://103.90.220.236/qtvlive/qnr1.m3u8"],
-      "TH Thừa Thiên Huế": ["https://live.fptplay53.net/epzsd1/hue_hls.smil/chunklist.m3u8", "https://live.huetv.com.vn/TRT-Online/playlist.m3u8"],
       "HTVC+": ["https://toiyeuvietnam.dpdns.org/KhongKinhDoanhTrenLinkNay/htvc/KenhCoBan.m3u8", "https://1011154949.vnns.net/CDN-FPT02/HTVC-PLUS-HD-1080p/playlist.m3u8", "https://freem3u.xyz/api/live/play.m3u8?vid=132"],
-      "HTVC Du Lịch và Cuộc Sống": ["https://toiyeuvietnam.dpdns.org/KhongKinhDoanhTrenLinkNay/htvc-du-lich-cuoc-song/KenhCoBan.m3u8", "https://freem3u.xyz/api/live/play.m3u8?vid=133"]
+      "HTVC Du Lịch và Cuộc Sống": ["https://toiyeuvietnam.dpdns.org/KhongKinhDoanhTrenLinkNay/htvc-du-lich-cuoc-song/KenhCoBan.m3u8", "https://freem3u.xyz/api/live/play.m3u8?vid=133"],
+      /* ---- 15/12 dot 2: kenh loi (nhat ky tren TV) ---- */
+      "TH Quảng Ngãi": [fm(81), evg('285aaa79b4b265a457d81bb72bc32e2c114'), tyv('quang-ngai'), tv360('quang-ngai'), mtc('285aaa79b4b265a457d81bb72bc32e2c114')],
+      "TH Hải Phòng 1": [fm(60), evg('285a4c99665fdf84e94956c66bc7dc7eb5d'), tyv('hai-phong'), tv360('hai-phong')],
+      "TH Hải Phòng 3": [fm(59), evg('28548ca35823d41426d8b3da7ed82bdab13'), tyv('hai-phong-3'), tv360('hai-phong-3')],
+      "TH Hưng Yên": [evg('285b6e443bc30734725a940da8b0629655b'), evg('285f5449d7d7d2946e0bd2d54b7e60f25a4'), tv360('hung-yen'), tyv('hung-yen')],
+      "TH Ninh Bình": [evg('28597f8fd7ea5064d0f84ab00b3699dfd86'), evg('285391a08f01f83458793b293c5e9517265'), tyv('ninh-binh'), tv360('ninh-binh')],
+      "TH Nghệ An": [fm(74), evg('2859591eef2e92249b682db021f4247c364'), tyv('nghe-an'), tv360('nghe-an')],
+      "TH Phú Thọ": [tv360('phu-tho'), tyv('phu-tho'), evg('2856e81d201c99b4649b5c62f3cddad3881'), "https://live.fptplay53.net/fnxsd1/phutho_hls.smil/chunklist.m3u8"],
+      "TH Sơn La": ['https://cdn.sonlatv.vn/live/28595222e707a364251b8724717894baa46/chunklist.m3u8', 'https://cdn.sonlatv.vn/live/285bfb76d0d7a3c4615b853fe7a698e150c/chunklist.m3u8', evg('28595222e707a364251b8724717894baa46'), tyv('son-la'), tv360('son-la')],
+      "TH Cao Bằng": [fm(48), 'https://stream.thingnet.vn/live/smil:CRTV.smil/chunklist.m3u8', tyv('cao-bang'), tv360('cao-bang')],
+      "TH Bắc Ninh": [evg('285acd5e43b501e4c21b0af4e55810625c8'), evg('285f5f227e988ab4445a2138091d3d62e8d'), tv360('bac-ninh'), tyv('bac-ninh')],
+      "TH Thừa Thiên Huế": ['https://live.huetv.com.vn/TRT-Online/chunklist.m3u8', tv360('hue'), tyv('hue'), 'https://live.fptplay53.net/epzsd1/hue_hls.smil/chunklist.m3u8', 'https://live.huetv.com.vn/TRT-Online/playlist.m3u8'],
+      "TH Vĩnh Long 5": [fm(91), tyv('vinh-long-5'), tv360('vinh-long-5'), 'https://dethich.pw/thvl5/index.m3u8', 'https://live.fptplay53.net/epzsd1/vinhlong5_vhls.smil/chunklist.m3u8'],
+      "Vĩnh Long 5": [fm(91), tyv('vinh-long-5'), tv360('vinh-long-5'), 'https://dethich.pw/thvl5/index.m3u8'],
+      "TH Tây Ninh 1": TNINH,
+      "Tây Ninh": TNINH,
+      "SCTV1": vtvgo(1), "SCTV3": vtvgo(3), "SCTV12": vtvgo(12), "SCTV14": vtvgo(14), "SCTV16": vtvgo(16), "SCTV18": vtvgo(18)
     }
   };
 
@@ -144,6 +168,7 @@
       known.sort(function (a, b) { return pos[a.k] - pos[b.k]; });
       keyed = known.concat(unk);
     }
+    keyed = keyed.filter(function (x) { return x.c.groupKey === 'loi'; }).concat(keyed.filter(function (x) { return x.c.groupKey !== 'loi'; }));   // kenh dang kiem tra (nhom 'Can kiem tra') luon o dau, ke ca khi da sap xep thu tu rieng
     S.channels = keyed.map(function (x, i) { var o = {}, p; for (p in x.c) o[p] = x.c[p]; o.n = i + 1; o._k = x.k; return o; });   // danh so lai lien tuc 1..N
     S.groups = (bad.length ? [{ key: 'loi', label: 'Cần kiểm tra', count: bad.length }] : []).concat((d.groups || []).map(function (g) { var o = {}, p; for (p in g) o[p] = g[p]; if (cut[g.key]) o.count -= cut[g.key]; return o; }).filter(function (g) { return g.count !== 0; }));
     S.allGroups = S.groups.concat([FAVG]);

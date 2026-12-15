@@ -143,7 +143,14 @@
     var ok = false, lastT = -1, lastMove = Date.now(), stalled = false;
     vid.style.display = 'block'; vid.style.objectFit = VID_FIT[opts.aspect];
     vid.preload = 'auto';
-    vid.onplaying = function () { if (g !== gen) return; buffering(false); if (!ok) { ok = true; started(); } };
+    var tPlay = 0;
+    function seen() {       // chi tinh la "len hinh" khi that su co khung hinh; chi co tieng (videoWidth = 0 qua 3,5 giay) -> bo link nay, thu link ke tiep
+      if (g !== gen || ok) return;
+      if (vid.videoWidth > 0) { ok = true; started(); return; }
+      if (Date.now() - tPlay > 3500) { fail('không có hình (chỉ có tiếng)'); return; }
+      timers.nov = setTimeout(seen, 400);
+    }
+    vid.onplaying = function () { if (g !== gen) return; buffering(false); if (!ok) { if (!tPlay) tPlay = Date.now(); clearTimeout(timers.nov); seen(); } };
     vid.onwaiting = function () { if (g === gen && ok) buffering(true); };
     vid.onloadedmetadata = function () { trg(g, 'metadata'); };
     vid.onerror = function () { if (g === gen) fail('video error ' + (vid.error ? vid.error.code : '')); };

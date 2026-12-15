@@ -86,11 +86,12 @@
     /** Phan loai loi phat (C10): tra {title, hint} tieng Viet theo nguyen nhan. detail = chuoi loi tu player, online = navigator.onLine. */
     errorInfo: function (detail, online) {
       var d = String(detail || '').toLowerCase();
-      if (online === false) return { title: 'Không có kết nối internet', hint: 'Kiểm tra dây mạng hoặc Wi-Fi của TV. Có mạng lại app sẽ tự phát lại.' };
-      if (/timeout|stall/.test(d)) return { title: 'Kết nối chậm', hint: 'Kênh không phản hồi kịp. Mạng yếu hoặc máy chủ kênh đang quá tải.' };
-      if (/error 4|not supported|unsupported/.test(d)) return { title: 'Định dạng không được hỗ trợ', hint: 'TV không phát được loại luồng này.' };
-      if (/prepare|open|error 2|http|ended/.test(d)) return { title: 'Nguồn kênh không đọc được', hint: 'Link kênh có thể đã hết hạn hoặc bị chặn.' };
-      return { title: 'Kênh không phát được', hint: 'Thử lại sau hoặc chọn kênh khác.' };
+      var T = 'Không phát được luồng này';        // moi kenh khong phat duoc deu bao cung 1 tieu de; dong goi y ben duoi neu ro nguyen nhan
+      if (online === false) return { title: T, hint: 'TV đang mất mạng. Kiểm tra dây mạng hoặc Wi-Fi, có mạng lại app sẽ tự phát lại.' };
+      if (/timeout|stall/.test(d)) return { title: T, hint: 'Kênh không phản hồi kịp: mạng yếu hoặc máy chủ kênh đang quá tải.' };
+      if (/không có hình|error 4|not supported|unsupported/.test(d)) return { title: T, hint: 'TV không phát được loại luồng này.' };
+      if (/prepare|open|error 2|http|ended/.test(d)) return { title: T, hint: 'Link kênh có thể đã hết hạn hoặc bị chặn.' };
+      return { title: T, hint: 'Thử lại sau hoặc chọn kênh khác.' };
     },
     /** Gia tri ke tiep trong danh sach (di vong): cycle(['a','b','c'],'c') -> 'a'; khong co trong list -> phan tu dau. */
     cycle: function (list, cur) { var i = -1; for (var k = 0; k < list.length; k++) if (list[k] === cur) i = k; return list[(i + 1) % list.length]; },

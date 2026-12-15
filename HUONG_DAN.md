@@ -260,3 +260,6 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
   - Thứ tự được nhớ trên TV, kể cả khi tải lại danh sách kênh; kênh mới thêm sau này tự xếp xuống cuối.
 - **STivi – menu Chế độ** nay chia 2 cột (2 nút trên cùng nằm giữa phía trên), dùng Lên/Xuống/Trái/Phải để di chuyển; không còn bị mất phần dưới.
 - **STivi – lúc chờ kênh tải**: hiện wallpaper của app thay cho nút play tròn đen mặc định của WebView.
+- **STivi – kênh lỗi (15/12, đợt 2)**: 21 kênh lỗi (SCTV1/3/12/14/16/18, TH Vĩnh Long 5, Tây Ninh, Thừa Thiên Huế, Quảng Ngãi, Bắc Ninh, Cao Bằng, Hải Phòng 1/3, Hưng Yên, Ninh Bình, Nghệ An, Phú Thọ, Sơn La) được đổi link dự phòng mới và đưa lên đầu danh sách (nhóm "Cần kiểm tra"). Kênh nào phát được thì tự rời khỏi nhóm này ở lần mở sau.
+- **Thông báo lỗi** mọi kênh không phát được đều là "Không phát được luồng này".
+- **Có tiếng không hình** (Tây Ninh): nếu link chỉ có tiếng quá 3,5 giây thì tự chuyển sang link dự phòng kế tiếp.
