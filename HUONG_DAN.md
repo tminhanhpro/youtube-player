@@ -263,3 +263,4 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 - **STivi – kênh lỗi (15/12, đợt 2)**: 21 kênh lỗi (SCTV1/3/12/14/16/18, TH Vĩnh Long 5, Tây Ninh, Thừa Thiên Huế, Quảng Ngãi, Bắc Ninh, Cao Bằng, Hải Phòng 1/3, Hưng Yên, Ninh Bình, Nghệ An, Phú Thọ, Sơn La) được đổi link dự phòng mới và đưa lên đầu danh sách (nhóm "Cần kiểm tra"). Kênh nào phát được thì tự rời khỏi nhóm này ở lần mở sau.
 - **Thông báo lỗi** mọi kênh không phát được đều là "Không phát được luồng này".
 - **Có tiếng không hình** (Tây Ninh): nếu link chỉ có tiếng quá 3,5 giây thì tự chuyển sang link dự phòng kế tiếp.
+- **STivi (15/12 tối)**: tất cả kênh đã phát được nên danh sách về thứ tự nhóm ban đầu (VTV đầu tiên, VTV1 = số 1). Thứ tự tự sắp xếp trước đó được xóa 1 lần; từ giờ sắp xếp mới sẽ được nhớ như bình thường.

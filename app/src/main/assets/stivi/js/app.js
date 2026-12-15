@@ -104,11 +104,11 @@
   function vtvgo(n) { return ['https://vmttv.dpdns.org/VTVGo/?sctv' + n, 'https://vtvgolive-sctvdrm.vtvdigital.vn/manifest/sctv' + n + '/master.m3u8', 'https://hoiquan.dpdns.org/VTVGo/?sctv' + n, tyv('sctv' + n), 'https://toiyeuvietnam.dpdns.org/OnliveTV/sctv' + n + '/Free.m3u8']; }
   var TNINH = [fm(72), tyv('tay-ninh-1'), tv360('tay-ninh-1'), evg('2851dd3d9016ac74d84b0c4a7a659f76891'), evg('2851dc2c9af68834814a89e61db0faee561')];   // evgcdn cua Tay Ninh chi co tieng, khong co hinh -> de cuoi
   var DOT = {
-    id: '1512g',
+    id: '1512h',
     truoc: { 'TVB VIỆT NAM': 'ON Vie Giải Trí' },   // chuyen kenh toi ngay tren kenh khac
     giu: [],   // giu nguyen vi tri, loi cung khong keo len dau
     cuoi: ["KiX"],   // xuong cuoi danh sach, khong keo len dau nua
-    dau: ["SCTV1", "SCTV3", "SCTV12", "SCTV14", "SCTV16", "SCTV18", "TH Vĩnh Long 5", "Vĩnh Long 5", "TH Tây Ninh 1", "Tây Ninh", "TH Thừa Thiên Huế", "TH Quảng Ngãi", "TH Bắc Ninh", "TH Cao Bằng", "TH Hải Phòng 1", "TH Hải Phòng 3", "TH Hưng Yên", "TH Ninh Bình", "TH Nghệ An", "TH Phú Thọ", "TH Sơn La"],   // kenh loi: doi link moi, dua len dau de thu
+    dau: [],   // kenh loi can thu lai (da thu xong 15/12: tat ca deu phat duoc)
     xoa: ["Da Vinci", "SCTV5", "SCTV8", "SCTV10", "SCTV21", "SCTV Phim TH", "TH An Giang 2", "An Giang 2", "ON O2TV", "O2TV", "ON Phim Việt", "TH Tuyên Quang", "Tuyên Quang", "Thừa Thiên Huế"],
     thay: {
       "Thanh Hóa": ["https://freem3u.xyz/api/live/play.m3u8?vid=89"],
@@ -161,6 +161,7 @@
     var kc = {}, keyed = xep.map(function (c) { var k = c.name; kc[k] = (kc[k] || 0) + 1; return { c: c, k: kc[k] > 1 ? k + '#' + kc[k] : k }; });
     S.defPos = {}; keyed.forEach(function (x, i) { S.defPos[x.k] = i; });
     S.defKeys = keyed.map(function (x) { return x.k; });
+    try { if (ls('stivi_order_rst') !== DOT.id) { W.localStorage.removeItem('stivi_order'); W.localStorage.setItem('stivi_order_rst', DOT.id); } } catch (er) { }   // moi dot DOT.id moi: ve thu tu nhom mac dinh 1 lan (VTV1 = so 1)
     var ord = null; try { ord = JSON.parse(ls('stivi_order') || 'null'); } catch (eo) { ord = null; }
     if (ord && ord.length) {
       var pos = {}, known = [], unk = []; ord.forEach(function (k, i) { pos[k] = i; });
