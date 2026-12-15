@@ -15,7 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * Hộp thoại "Hướng Dẫn Sử Dụng": 3 tab theo 3 chế độ (MUSIC,KARAOKE · YOUTUBE · KARAOKE).
+ * Hộp thoại "Hướng Dẫn Sử Dụng": 3 tab theo 3 chế độ (MUSIC,KARAOKE · STUBE · KARAOKE).
  * Mỗi tab giải thích ngắn gọn từng nút trên giao diện + trong Cài đặt, kèm 1 kịch bản dùng đủ tính năng.
  * Dùng chung cho cả 2 màn hình (vn.savify.karaoke và vn.savify.skaraoke). Sửa nội dung ở mảng SECTIONS.
  */
@@ -36,7 +36,7 @@ object UserGuide {
                 Block(
                     "Đây là chế độ gì?",
                     "Nghe nhạc YouTube trên TV, điều khiển bằng remote TV hoặc điện thoại (quét mã QR). Bật nút Karaoke là biến thành máy hát karaoke.\n" +
-                        "• Đổi chế độ: bấm nút Chế độ (màu tím) rồi chọn MUSIC · KARAOKE / YOUTUBE / KARAOKE."
+                        "• Đổi chế độ: bấm nút Chế độ (màu tím) rồi chọn MUSIC · KARAOKE / STUBE / KARAOKE."
                 ),
                 Block(
                     "Thanh tìm kiếm (trên cùng)",
@@ -113,7 +113,7 @@ object UserGuide {
         ),
         // ------------------------------------------------------------------ YOUTUBE
         Section(
-            "YOUTUBE", listOf(
+            "STUBE", listOf(
                 Block(
                     "Đây là chế độ gì?",
                     "Giao diện xem YouTube kiểu chuyên xem video: trang chủ, thịnh hành, các chủ đề, kênh đăng ký… Chọn video để xem ngay trên TV. Bấm nút Chế độ (tím) để chuyển qua lại; nhạc đang phát ở chế độ MUSIC được nhớ và phát tiếp khi quay lại."
@@ -143,7 +143,7 @@ object UserGuide {
                 ),
                 Block(
                     "🎬 Kịch bản dùng đủ tính năng",
-                    "1. Bấm nút Chế độ → YOUTUBE.\n" +
+                    "1. Bấm nút Chế độ → STUBE.\n" +
                         "2. Mở tab Thịnh hành, chọn một video để xem; trong trang xem, chọn tiếp từ VIDEO LIÊN QUAN.\n" +
                         "3. Giữ OK trên video → Yêu thích; giữ OK → Đăng ký kênh; chọn \"Xem video kênh này\" để xem cả kênh.\n" +
                         "4. Bấm tab Đăng ký xem video mới của các kênh đã đăng ký; tab Yêu thích xem lại video đã thích; tab Thư viện xem lại video vừa xem.\n" +
@@ -263,7 +263,7 @@ object UserGuide {
         return iv("dot", 0xFF7CE08F.toInt()) to line
     }
 
-    /** Mở hộp thoại; startTab = 0 (MUSIC,KARAOKE) / 1 (YOUTUBE) / 2 (KARAOKE). */
+    /** Mở hộp thoại; startTab = 0 (MUSIC,KARAOKE) / 1 (STUBE) / 2 (KARAOKE). */
     fun show(act: Activity, startTab: Int = 0, onClose: (() -> Unit)? = null) {
         val sc = (act.resources.displayMetrics.widthPixels / 1920f).coerceIn(0.4f, 2.5f)
         fun q(v: Int) = (v * sc).toInt()

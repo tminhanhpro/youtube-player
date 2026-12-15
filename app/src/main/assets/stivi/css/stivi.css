@@ -19,9 +19,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#000;color:#fff;f
 #info .k{color:#8a93b8}
 /* danh sach kenh truot tu trai (C4): rong 600px (~ 1/3 man hinh de du ten kenh + logo), nen mo */
 #list{position:absolute;left:0;top:0;bottom:0;width:600px;padding:20px 0 0 5%;box-sizing:border-box;background:#080c1c}
-#list .lbtn{height:64px;line-height:58px;box-sizing:border-box;margin:0 24px 8px 0;border:3px solid #33406b;border-radius:12px;background:#141c36;text-align:center;font-size:28px;cursor:pointer}
+#list .lbtns{display:flex;margin:0 24px 8px 0}
+#list .lbtn{flex:1;height:64px;line-height:58px;box-sizing:border-box;margin:0 0 0 12px;border:3px solid #33406b;border-radius:12px;background:#141c36;text-align:center;font-size:22px;white-space:nowrap;overflow:hidden;cursor:pointer}
+#list .lbtn:first-child{margin-left:0}
 #list .lbtn.sel{border-color:#4da3ff;background:#1d2a4d}
-#list .lhd{height:56px;line-height:56px;font-size:26px;color:#8a93b8;letter-spacing:2px}
+#list .lhd{height:56px;line-height:56px;font-size:24px;color:#8a93b8;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:24px}
 #list .lrow{height:76px;box-sizing:border-box;display:flex;align-items:center;padding:0 16px;margin-right:24px;border-radius:12px;border:3px solid transparent;font-size:30px;white-space:nowrap}
 #list .lrow.sel{border-color:#4da3ff;background:#1d2a4d}
 #list .lrow.cur .ln{color:#4da3ff}
@@ -61,3 +63,25 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#000;color:#fff;f
 /* man khoi dong (E3): CSS thuan, khong hieu ung nang; an khi kenh dau phat duoc */
 /* man khoi dong STivi dung chung wallpaper cua SPLAYER (app/img/wallpaper.jpg; tu css/ di len 2 cap) */
 #splash{position:absolute;left:0;top:0;right:0;bottom:0;background:#000 url(../img/wallpaper.jpg) center/cover no-repeat;z-index:50}
+
+/* popup sap xep kenh */
+#sortBox{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.72)}
+#sortBox .sb{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:860px;padding:24px 32px;border-radius:18px;background:#0e1326;border:2px solid #2a3868}
+#sortBox .st{font-size:34px;font-weight:700;height:44px;line-height:44px}
+#sortBox .st small{font-size:24px;color:#ffcc33;font-weight:normal;margin-left:14px}
+#sortBox .shint{font-size:24px;color:#9aa4cc;height:34px;line-height:34px;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sortBox .sbtns{display:flex;margin-bottom:12px}
+#sortBox .sbtn{flex:1;height:64px;line-height:58px;box-sizing:border-box;margin-left:12px;border:3px solid #33406b;border-radius:12px;background:#141c36;text-align:center;font-size:26px}
+#sortBox .sbtn:first-child{margin-left:0}
+#sortBox .sbtn.sel{border-color:#4da3ff;background:#1d2a4d}
+#sortBox .srow{height:72px;box-sizing:border-box;display:flex;align-items:center;padding:0 20px;border:3px solid transparent;border-radius:12px;font-size:30px;white-space:nowrap}
+#sortBox .srow.sel{border-color:#4da3ff;background:#1d2a4d}
+#sortBox .srow.mv{border-color:#ffcc33;background:#4a3d12}
+#sortBox .sn{width:80px;text-align:right;margin-right:22px;color:#8a93b8}
+#sortBox .snm{flex:1;overflow:hidden;text-overflow:ellipsis}
+#sortBox .sg{margin-left:16px;max-width:240px;font-size:22px;color:#8a93b8;overflow:hidden;text-overflow:ellipsis}
+#sortBox .srow.mv .sn,#sortBox .srow.mv .sg{color:#ffcc33}
+#sortBox .scnt{height:34px;line-height:34px;margin-top:6px;font-size:22px;color:#9aa4cc}
+#sortBox{z-index:60}
+#numBox{z-index:70}
+#toast{z-index:80}

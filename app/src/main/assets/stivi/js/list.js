@@ -16,12 +16,15 @@
   /** Khi vua mo: dua con tro ra giua cua so. */
   function centerTop(cursor, vis, n) { return Math.max(0, Math.min(cursor - Math.floor(vis / 2), Math.max(0, n - vis))); }
 
-  var el = null, btn = null, hd = null, rows = [], cnt = null, S = { open: false, list: [], cursor: 0, top: 0, playing: -1, logos: false, slowLogo: 0, hideT: 0, onPick: null, onClose: null, label: '', mark: null };
+  var el = null, btn = null, sbtn = null, hd = null, rows = [], cnt = null, S = { open: false, list: [], cursor: 0, top: 0, playing: -1, logos: false, slowLogo: 0, hideT: 0, onPick: null, onClose: null, label: '', mark: null };
 
   function build() {
     el = D.getElementById('list');
-    btn = D.createElement('div'); btn.className = 'lbtn'; btn.textContent = '⇄ ĐỔI CHẾ ĐỘ'; el.appendChild(btn);
+    var bar = D.createElement('div'); bar.className = 'lbtns'; el.appendChild(bar);
+    btn = D.createElement('div'); btn.className = 'lbtn'; btn.textContent = '⇄ ĐỔI CHẾ ĐỘ'; bar.appendChild(btn);
     btn.onclick = function () { if (S.onMode) S.onMode(); };
+    sbtn = D.createElement('div'); sbtn.className = 'lbtn'; sbtn.textContent = '⇅ SẮP XẾP KÊNH'; bar.appendChild(sbtn);
+    sbtn.onclick = function () { if (S.onSort) S.onSort(); };
     hd = D.createElement('div'); hd.className = 'lhd'; hd.textContent = 'DANH SÁCH KÊNH'; el.appendChild(hd);
     var box = D.createElement('div'); box.className = 'lrows'; el.appendChild(box);
     for (var i = 0; i < VIS; i++) {
@@ -49,7 +52,8 @@
 
   function paint() {
     var t0 = Date.now(), need = false;
-    btn.className = 'lbtn' + (S.onBtn ? ' sel' : '');
+    btn.className = 'lbtn' + (S.onBtn === 1 ? ' sel' : '');
+    sbtn.className = 'lbtn' + (S.onBtn === 2 ? ' sel' : '');
     for (var r = 0; r < VIS; r++) {
       var row = rows[r], idx = S.top + r, ch = S.list[idx];
       if (!ch) { row.el.style.display = 'none'; continue; }
@@ -68,14 +72,14 @@
     var dt = Date.now() - t0; if (dt > 60) { try { ST.diag.log('Danh sách', 'vẽ ' + dt + 'ms'); } catch (e) { } }
   }
 
-  function touch() { clearTimeout(S.hideT); S.hideT = setTimeout(close, HIDE_MS); }
+  function touch() { clearTimeout(S.hideT); if (S.frozen) return; S.hideT = setTimeout(close, HIDE_MS); }
 
   /** open(list, cursorIdx, playingIdx, {onPick(idx), onClose()}) */
   function open(list, cursor, playing, cb, label) {
     if (!el) build();
     cb = cb || {};
     S.list = list; S.cursor = Math.max(0, Math.min(cursor, list.length - 1)); S.playing = playing;
-    S.top = centerTop(S.cursor, VIS, list.length); S.onPick = cb.onPick || null; S.onClose = cb.onClose || null; S.mark = cb.mark || null; S.onMode = cb.onMode || null; S.onBtn = false; S.open = true; S.label = label || '';
+    S.top = centerTop(S.cursor, VIS, list.length); S.onPick = cb.onPick || null; S.onClose = cb.onClose || null; S.mark = cb.mark || null; S.onMode = cb.onMode || null; S.onSort = cb.onSort || null; S.onBtn = false; S.frozen = false; S.open = true; S.label = label || '';
     el.className = ''; S.logoNow = true; paint(); S.logoNow = false; touch();
   }
   /** Doi danh sach dang hien (chuyen nhom, B8) ma khong dong bang. */
@@ -86,7 +90,7 @@
   }
   function close() {
     if (!S.open) return;
-    S.open = false; clearTimeout(S.hideT); clearTimeout(S.logoT); el.className = 'hidden';
+    S.open = false; S.frozen = false; clearTimeout(S.hideT); clearTimeout(S.logoT); el.className = 'hidden';
     for (var r = 0; r < rows.length; r++) { rows[r].src = ''; rows[r].img.removeAttribute('src'); }    // E1: tra bo nho anh logo khi danh sach dong
     if (S.onClose) S.onClose();
   }
@@ -97,7 +101,7 @@
     S.top = center ? centerTop(S.cursor, VIS, n) : scrollTop(S.cursor, S.top, VIS, n);   // nhay xa (go so) -> dua ra giua; di tung dong -> cuon it nhat
     paint(); touch();
   }
-  function focusButton() { S.onBtn = true; paint(); touch(); }
+  function focusButton(i) { S.onBtn = i === 2 ? 2 : 1; paint(); touch(); }
   /* Nut "Doi che do" nam tren dong dau: Len o dong dau -> nut; Xuong tu nut -> dong dau; Len tu nut -> dong cuoi. */
   function move(d) {
     var n = S.list.length;
@@ -114,7 +118,8 @@
 
   ST.list = {
     setLogos: function (on) { S.logos = !!on; for (var r = 0; r < rows.length; r++) { rows[r].src = ''; rows[r].img.removeAttribute('src'); } if (S.open) paint(); },
-    open: open, setList: setList, refresh: function () { paint(); touch(); }, current: function () { return S.onBtn ? null : S.list[S.cursor] || null; }, focusButton: focusButton, onButton: function () { return !!S.onBtn; }, close: close, move: move, page: page, jumpToNumber: jumpToNumber, pick: pick, touch: touch,
+    open: open, setList: setList, refresh: function () { paint(); touch(); }, current: function () { return S.onBtn ? null : S.list[S.cursor] || null; }, focusButton: focusButton, onButton: function () { return !!S.onBtn; }, buttonIndex: function () { return S.onBtn || 0; },
+    freeze: function (on) { S.frozen = !!on; if (on) clearTimeout(S.hideT); else if (S.open) touch(); }, close: close, move: move, page: page, jumpToNumber: jumpToNumber, pick: pick, touch: touch,
     isOpen: function () { return S.open; }, cursor: function () { return S.cursor; }, top: function () { return S.top; },
     VIS: VIS, scrollTop: scrollTop, centerTop: centerTop, rowsInDom: function () { return rows.length; }
   };

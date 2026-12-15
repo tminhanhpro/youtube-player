@@ -250,3 +250,11 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 - Phím remote: Lên/Xuống hoặc CH+/CH- đổi kênh · Trái mở danh sách kênh · OK ngắn hiện thông tin · **giữ OK** hoặc MENU/Xanh dương mở menu (chế độ, chất lượng, tỷ lệ hình, hẹn giờ…) · Đỏ yêu thích · Xanh lá đổi nhóm · Vàng kênh trước · Back 2 lần để thoát về app.
 - Trong menu của STivi chọn MUSIC, KARAOKE hoặc YOUTUBE sẽ quay về app ở chế độ đó. Vào STIVI thì nhạc đang phát tạm dừng.
 - Danh sách kênh: dùng bản nhúng `assets/stivi/data/channels.json`, tự thử tải mới từ link trong `data/config.json` (cần mạng). Trên Android không có AVPlay của Samsung nên phát bằng thẻ `<video>`; khả năng phát HLS tuỳ WebView của từng box.
+
+## Cập nhật: chế độ STUBE, Sắp xếp kênh trong STivi
+- Chế độ **YOUTUBE** đổi tên thành **STUBE** (menu Chế độ, thông báo, Hướng Dẫn Sử Dụng).
+- **STivi** đã sửa lỗi giao diện bị phóng lớn (chỉ thấy 1 phần màn hình): trang giờ tự co vừa khít 1920×1080.
+- **STivi → danh sách kênh bên trái**: cạnh nút **⇄ ĐỔI CHẾ ĐỘ** có thêm nút **⇅ SẮP XẾP KÊNH** (bấm Trái để lên hàng nút, Phải để sang nút này, OK để mở).
+  - Trong popup: Lên/Xuống chọn kênh → **OK** để cầm kênh → **Lên/Xuống** dời chỗ (CH+/CH− dời 10 kênh, gõ số để dời thẳng tới vị trí đó) → **OK** để thả.
+  - Bấm Lên ở dòng đầu để tới hàng nút: **LƯU** (áp dụng, danh sách bên trái sắp theo thứ tự mới và số kênh đánh lại từ 1), **MẶC ĐỊNH** (về thứ tự gốc, rồi bấm LƯU), **HỦY**. Phím Xanh lá = LƯU nhanh.
+  - Thứ tự được nhớ trên TV, kể cả khi tải lại danh sách kênh; kênh mới thêm sau này tự xếp xuống cuối.

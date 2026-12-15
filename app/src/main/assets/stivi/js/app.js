@@ -5,7 +5,7 @@
   var ST = W.ST, D = W.document, P = ST.player;
 
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27, RED: 403, BLUE: 406, GREEN: 404, YELLOW: 405, CHUP: 427, CHDOWN: 428 };
-  var MODES = [['music', 'MUSIC, KARAOKE'], ['karaoke', 'KARAOKE'], ['youtube', 'YOUTUBE'], ['stivi', 'STIVI']];
+  var MODES = [['music', 'MUSIC, KARAOKE'], ['karaoke', 'KARAOKE'], ['youtube', 'STUBE'], ['stivi', 'STIVI']];
 
   function $(id) { return D.getElementById(id); }
   function show(id, on) { $(id).className = on ? '' : 'hidden'; }
@@ -133,7 +133,18 @@
       var i = tim(ten); if (i < 0 || tim(DOT.truoc[ten]) < 0) return;
       var k = xep.splice(i, 1)[0]; xep.splice(tim(DOT.truoc[ten]), 0, k);
     });
-    S.channels = xep.map(function (c, i) { var o = {}, p; for (p in c) o[p] = c[p]; o.n = i + 1; return o; });   // danh so lai lien tuc 1..N
+    // Thu tu do nguoi dung sap xep (nut "Sap xep kenh"): luu theo ten kenh (trung ten thi them #2, #3...) trong localStorage 'stivi_order'; kenh moi chua co trong thu tu da luu xep xuong cuoi
+    var kc = {}, keyed = xep.map(function (c) { var k = c.name; kc[k] = (kc[k] || 0) + 1; return { c: c, k: kc[k] > 1 ? k + '#' + kc[k] : k }; });
+    S.defPos = {}; keyed.forEach(function (x, i) { S.defPos[x.k] = i; });
+    S.defKeys = keyed.map(function (x) { return x.k; });
+    var ord = null; try { ord = JSON.parse(ls('stivi_order') || 'null'); } catch (eo) { ord = null; }
+    if (ord && ord.length) {
+      var pos = {}, known = [], unk = []; ord.forEach(function (k, i) { pos[k] = i; });
+      keyed.forEach(function (x) { (pos.hasOwnProperty(x.k) ? known : unk).push(x); });
+      known.sort(function (a, b) { return pos[a.k] - pos[b.k]; });
+      keyed = known.concat(unk);
+    }
+    S.channels = keyed.map(function (x, i) { var o = {}, p; for (p in x.c) o[p] = x.c[p]; o.n = i + 1; o._k = x.k; return o; });   // danh so lai lien tuc 1..N
     S.groups = (bad.length ? [{ key: 'loi', label: 'Cần kiểm tra', count: bad.length }] : []).concat((d.groups || []).map(function (g) { var o = {}, p; for (p in g) o[p] = g[p]; if (cut[g.key]) o.count -= cut[g.key]; return o; }).filter(function (g) { return g.count !== 0; }));
     S.allGroups = S.groups.concat([FAVG]);
     try { S.fails = JSON.parse(ls('stivi_fail') || '{}') || {}; } catch (e0) { S.fails = {}; }
@@ -382,10 +393,34 @@
       onPick: function (i) { var g2 = S.viewIdx[i]; playLater.cancel(); S.want = -1; playIdx(g2); },
       onClose: function () { listPad.cancel(); S.search = null; },
       mark: mark,
-      onMode: openModeFromList
+      onMode: openModeFromList,
+      onSort: openSort
     }, groupLabel() + ' (' + list.length + ')');
   }
   function openModeFromList() { ST.list.close(); openMenu(true); }
+  function listButtonAction() { if (ST.list.buttonIndex() === 2) openSort(); else openModeFromList(); }
+
+  /* ---------- sap xep kenh: popup chon kenh + doi cho, LUU thi danh sach ben trai theo thu tu moi va danh so lai ---------- */
+  function openSort() {
+    if (!S.channels.length) return;
+    if (S.search !== null) stopSearch();                  // dang tim kenh: ve danh sach day du truoc
+    playLater.cancel(); S.want = -1;
+    ST.list.freeze(true);                                // danh sach ben trai khong tu an trong luc sap xep
+    ST.sort.open(S.channels, { defPos: S.defPos, cursor: Math.max(0, S.idx), onSave: saveOrder, onClose: function () { ST.list.freeze(false); } });
+  }
+  function saveOrder(arr) {
+    var curK = S.channels[S.idx] ? S.channels[S.idx]._k : null, prevK = S.channels[S.prev] ? S.channels[S.prev]._k : null, i;
+    var keys = arr.map(function (c) { return c._k; }), isDef = keys.length === S.defKeys.length;
+    for (i = 0; isDef && i < keys.length; i++) if (keys[i] !== S.defKeys[i]) isDef = false;
+    try { if (isDef) W.localStorage.removeItem('stivi_order'); else W.localStorage.setItem('stivi_order', JSON.stringify(keys)); } catch (e) { }
+    S.channels = arr.map(function (c, j) { var o = {}, p; for (p in c) o[p] = c[p]; o.n = j + 1; return o; });
+    S.idx = -1; S.prev = -1;
+    for (i = 0; i < S.channels.length; i++) { if (S.channels[i]._k === curK) S.idx = i; if (S.channels[i]._k === prevK) S.prev = i; }
+    var list = viewOf();
+    ST.list.setList(list, Math.max(0, ST.nav.posIn(S.viewIdx, S.idx)), ST.nav.posIn(S.viewIdx, S.idx), groupLabel() + ' (' + list.length + ')');
+    ST.list.focusButton(2);
+    toast(isDef ? 'Đã về thứ tự kênh mặc định' : 'Đã lưu thứ tự kênh – số kênh được đánh lại');
+  }
   function changeGroup(d) {
     if (S.allGroups.length < 2) { toast('Chỉ có một nhóm kênh'); return; }
     S.grp = ST.nav.cycleGroup(S.grp, d, S.allGroups.length);
@@ -411,7 +446,8 @@
   function stopSearch() { S.search = null; S.grp = -1; var list = viewOf(); ST.list.setList(list, Math.max(0, ST.nav.posIn(S.viewIdx, playingGlobal())), ST.nav.posIn(S.viewIdx, S.idx), groupLabel() + ' (' + list.length + ')'); }
   function searchKey(k) {
     var L = ST.list;
-    if (k === KEY.UP) L.move(-1);
+    if (L.onButton() && (k === KEY.LEFT || k === KEY.RIGHT)) L.focusButton(k === KEY.RIGHT ? 2 : 1);
+    else if (k === KEY.UP) L.move(-1);
     else if (k === KEY.DOWN) L.move(1);
     else if (k === KEY.CHDOWN) L.page(-1);
     else if (k === KEY.CHUP) L.page(1);
@@ -431,19 +467,19 @@
       ST.list.setList(list, Math.min(c, list.length - 1), ST.nav.posIn(S.viewIdx, S.idx), groupLabel() + ' (' + list.length + ')');
     } else ST.list.refresh();
   }
-  var okList = ST.nav.longPress({ ms: 700, onShort: function () { if (!ST.list.isOpen()) return; if (ST.list.onButton()) openModeFromList(); else ST.list.pick(); }, onLong: function () { if (!ST.list.isOpen()) return; if (ST.list.onButton()) openModeFromList(); else toggleFav(); } });
+  var okList = ST.nav.longPress({ ms: 700, onShort: function () { if (!ST.list.isOpen()) return; if (ST.list.onButton()) listButtonAction(); else ST.list.pick(); }, onLong: function () { if (!ST.list.isOpen()) return; if (ST.list.onButton()) listButtonAction(); else toggleFav(); } });
   function listKey(k) {
     var L = ST.list;
     if (k === KEY.UP) L.move(-1);
     else if (k === KEY.DOWN) L.move(1);
     else if (k === KEY.RED) startSearch();
-    else if (k === KEY.RIGHT) changeGroup(1);                       // Trai/Phai doi nhom (bang phim muc 8)
+    else if (k === KEY.RIGHT) { if (L.onButton()) L.focusButton(2); else changeGroup(1); }   // Trai/Phai doi nhom (bang phim muc 8); dang o hang nut: sang nut Sap xep kenh
     else if (k === KEY.GREEN) changeGroup(-1);
     else if (k === KEY.YELLOW) toggleFav();
     else if (k === KEY.CHDOWN) L.page(-1);
     else if (k === KEY.CHUP) L.page(1);
     else if (k === KEY.ENTER) { if (listPad.active()) listPad.commit(); else okList.down(); }   // OK ngan: chon kenh; giu OK: them/bo yeu thich
-    else if (k === KEY.LEFT) { if (listPad.active()) listPad.cancel(); else L.focusButton(); }   // Trai lan nua: len nut Doi che do (nhom truoc: phim Xanh la)
+    else if (k === KEY.LEFT) { if (listPad.active()) listPad.cancel(); else L.focusButton(1); }   // Trai lan nua: len nut Doi che do (dang o nut Sap xep thi ve nut Doi che do) (nhom truoc: phim Xanh la)
     else if (k === KEY.BACK || k === KEY.ESC) { if (listPad.active()) listPad.cancel(); else L.close(); }
     else if ((k >= 48 && k <= 57) || (k >= 96 && k <= 105)) { listPad.digit(k >= 96 ? k - 96 : k - 48); L.touch(); }
     else return false;
@@ -559,6 +595,7 @@
     names.forEach(function (n) { try { W.tizen.tvinputdevice.registerKey(n); } catch (e) { } });
   }
 
+  var sortEnter = false;
   D.addEventListener('keydown', function (e) {
     var k = e.keyCode;
     if (k === 457) { S.diagOff = 0; openDiag(!S.diagOpen); e.preventDefault(); return; }      // phim INFO: mo / dong nhat ky o bat ky man nao (de chup hinh)
@@ -569,6 +606,10 @@
       else if (k === KEY.DOWN) { S.diagOff = (S.diagOff || 0) + 8; renderDiag(); }
       else if (k === KEY.ENTER || k === KEY.BACK || k === KEY.ESC || k === KEY.BLUE) openDiag(false);
       e.preventDefault(); return;
+    }
+    if (ST.sort.isOpen()) {                                                // popup Sap xep kenh: nhan het phim (OK giu lap thi bo qua)
+      if (k === KEY.ENTER) { if (sortEnter) { e.preventDefault(); return; } sortEnter = true; }
+      ST.sort.key(k); e.preventDefault(); return;
     }
     if (ST.list.isOpen()) { if (!(S.search !== null ? searchKey(k) : listKey(k))) return; }
     else if (S.menuOpen) {
@@ -598,6 +639,7 @@
 
   D.addEventListener('keyup', function (e) {
     if (e.keyCode !== KEY.ENTER) return;
+    sortEnter = false;
     if (okPress.held()) okPress.up(); else if (okList.held()) okList.up();
   }, false);
 

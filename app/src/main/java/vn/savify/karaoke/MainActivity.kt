@@ -1250,7 +1250,7 @@ class MainActivity : Activity(), IframeHost {
         modeLbl = lbl("Chế độ", 22, Color.WHITE, true, 1)
         modeBtn.addView(modeLbl, lin(-2, -2, l = 8))
         modeBtn.addView(IconView(this, "chevron", Color.WHITE), lin(p(22), p(22), l = 4))
-        modeBtn.contentDescription = "Chế độ: Music Karaoke hoặc YouTube"
+        modeBtn.contentDescription = "Chế độ: Music Karaoke hoặc STUBE"
         modeBtn.setOnClickListener { showModeMenu() }
         modeBtnView = modeBtn
         barRow.addView(modeBtn, lin(-2, p(68), l = 14))
@@ -5447,7 +5447,7 @@ class MainActivity : Activity(), IframeHost {
                 s.gridCols = when (s.gridCols) { 1 -> 2; 2 -> 3; 3 -> 4; else -> 1 }
                 applyGridCols(s.gridCols)
             },
-            SRow(if (ytMode) "Tự phóng lớn video sau (YouTube)" else "Tự phóng lớn video sau (Music)", { if (fsSecOf(s) == 0) "TẮT" else "${fsSecOf(s)} giây" }) { cycleFullscreenSec(false) },
+            SRow(if (ytMode) "Tự phóng lớn video sau (STUBE)" else "Tự phóng lớn video sau (Music)", { if (fsSecOf(s) == 0) "TẮT" else "${fsSecOf(s)} giây" }) { cycleFullscreenSec(false) },
             SRow("Tự đồng bộ mỗi", { fmtSyncSec(s.syncSec) }) {
                 val opts = intArrayOf(30, 60, 120, 300, 600, 1800)
                 val i = opts.indexOf(s.syncSec)
@@ -6996,7 +6996,7 @@ class MainActivity : Activity(), IframeHost {
             }
             body.addView(r, lin(-1, p(76), t = 10))
         }
-        opt("▶", "YOUTUBE", "Xem video kiểu YouTube", true)
+        opt("▶", "STUBE", "Xem video kiểu YouTube", true)
         // Che do 4: STIVI - xem truyen hinh truc tuyen, mo thanh man hinh rieng (StiviActivity); Back 2 lan hoac menu Che do trong STivi de quay ve day
         run {
             val r = LinearLayout(this)
@@ -7081,7 +7081,7 @@ class MainActivity : Activity(), IframeHost {
         if (yt) rememberMusic()
         applyUiMode(yt, false)
         if (!yt) restoreMusic()
-        toast(if (yt) "Chế độ YOUTUBE" else "Chế độ MUSIC, KARAOKE")
+        toast(if (yt) "Chế độ STUBE" else "Chế độ MUSIC, KARAOKE")
         modeBtnView.post { modeBtnView.requestFocus() }
     }
 

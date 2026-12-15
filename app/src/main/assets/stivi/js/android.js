@@ -9,5 +9,14 @@
     (document.activeElement || document.body).dispatchEvent(e);
   }
   W.stiviKey = function (code) { send('keydown', code); send('keyup', code); };
+  /* Du phong: neu WebView bo qua <meta viewport> (do rong layout != 1920) thi thu/phong bang CSS zoom de giao dien luon vua man hinh. */
+  function fit() {
+    try {
+      var lw = document.documentElement.clientWidth;
+      if (lw && Math.abs(lw - 1920) > 40) document.documentElement.style.zoom = String(lw / 1920);
+    } catch (e) { }
+  }
+  window.addEventListener('load', fit, false);
+  window.addEventListener('resize', function () { document.documentElement.style.zoom = ''; fit(); }, false);
   W.tizen = { application: { getCurrentApplication: function () { return { exit: function () { if (W.AndroidHost) W.AndroidHost.exit(); } }; } } };
 })(window);
