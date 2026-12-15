@@ -69,6 +69,11 @@ class StiviActivity : Activity() {
         w.isFocusable = true
         w.isFocusableInTouchMode = true
         w.addJavascriptInterface(Host(), "AndroidHost")
+        // Khong de WebView ve nut play tron den mac dinh khi video dang tai: poster trong suot (nen la wallpaper cua trang)
+        w.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+                android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        }
         w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val u = request.url

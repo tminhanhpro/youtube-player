@@ -258,3 +258,5 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
   - Trong popup: Lên/Xuống chọn kênh → **OK** để cầm kênh → **Lên/Xuống** dời chỗ (CH+/CH− dời 10 kênh, gõ số để dời thẳng tới vị trí đó) → **OK** để thả.
   - Bấm Lên ở dòng đầu để tới hàng nút: **LƯU** (áp dụng, danh sách bên trái sắp theo thứ tự mới và số kênh đánh lại từ 1), **MẶC ĐỊNH** (về thứ tự gốc, rồi bấm LƯU), **HỦY**. Phím Xanh lá = LƯU nhanh.
   - Thứ tự được nhớ trên TV, kể cả khi tải lại danh sách kênh; kênh mới thêm sau này tự xếp xuống cuối.
+- **STivi – menu Chế độ** nay chia 2 cột (2 nút trên cùng nằm giữa phía trên), dùng Lên/Xuống/Trái/Phải để di chuyển; không còn bị mất phần dưới.
+- **STivi – lúc chờ kênh tải**: hiện wallpaper của app thay cho nút play tròn đen mặc định của WebView.

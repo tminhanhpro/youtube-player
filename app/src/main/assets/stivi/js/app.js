@@ -19,7 +19,7 @@
   var splashDone = false;
   function hideSplash() { if (splashDone) return; splashDone = true; var sp = $('splash'); if (sp && sp.parentNode) sp.parentNode.removeChild(sp); }   // E3: go man khoi dong khi co hinh / co loi
   function say(msg) { var m = $('msg'); if (!msg) { show('msg', false); return; } m.innerHTML = msg; show('msg', true); }
-  function spin(on, txt) { $('spinTxt').textContent = txt || ''; show('spin', on); }
+  function spin(on, txt) { $('spinTxt').textContent = txt || ''; show('spin', on); $('screen').className = (on && !S.started) ? 'wp' : ''; }   // dang cho kenh len hinh lan dau: nen la wallpaper cua app
   function flashLabel(ch) { ST.info.show(ch, function () { return P.height(); }); }   // thanh thong tin 4 giay (C1, C2)
 
   /* ---------- nap danh sach kenh ---------- */
@@ -541,15 +541,29 @@
   }
   function renderMenu() {
     var box = $('menu'); box.innerHTML = '';
+    var top = D.createElement('div'); top.className = 'mtop'; box.appendChild(top);       // 2 nut tren cung nam giua, phia tren luoi 2 cot
+    var grid = D.createElement('div'); grid.className = 'mgrid'; box.appendChild(grid);
     menuItems().forEach(function (m, i) {
       var d = D.createElement('div');
       d.className = 'item' + (i === S.menuSel ? ' sel' : '') + (m.kind === 'act' ? ' act' : '');
       d.innerHTML = m.text + (m.id === 'stivi' ? '<span class="ck">✓</span>' : (m.val ? '<span class="ck">' + m.val + '</span>' : ''));
       d.onclick = function () { S.menuSel = i; S.confirm = ''; chooseMode(); };
-      box.appendChild(d);
+      (i < 2 ? top : grid).appendChild(d);
     });
   }
-  function moveMenu(d) { var n = menuItems().length; S.menuSel = (S.menuSel + n + d) % n; S.confirm = ''; renderMenu(); }
+  /* Luoi menu: muc 0,1 la hang tren cung (giua); tu muc 2 tro di xep 2 cot. moveMenu(dRow, dCol): Len/Xuong doi hang (cung cot, di vong), Trai/Phai doi cot. */
+  function menuPos(i) { return i < 2 ? { r: 0, c: i } : { r: 1 + Math.floor((i - 2) / 2), c: (i - 2) % 2 }; }
+  function menuAt(r, c, n) {                                  // muc o (hang, cot); cot thieu (hang cuoi le) thi lay muc cuoi cua hang do
+    var i = r === 0 ? c : 2 + (r - 1) * 2 + c;
+    if (i >= n) i = n - 1;
+    return i;
+  }
+  function moveMenu(dr, dc) {
+    var n = menuItems().length, p = menuPos(S.menuSel), rows = menuPos(n - 1).r + 1, i;
+    if (dr) { var r = (p.r + dr + rows) % rows; i = menuAt(r, p.c, n); }
+    else { var c = p.c + dc; if (c < 0 || c > 1) return; i = menuAt(p.r, c, n); if (menuPos(i).c !== c) return; }
+    S.menuSel = i; S.confirm = ''; renderMenu();
+  }
   function openMenu(on) { S.menuOpen = on; S.confirm = ''; show('modeMenu', on); if (on) { S.menuSel = 3; renderMenu(); } }
   function chooseMode() {
     var m = menuItems()[S.menuSel];
@@ -613,8 +627,10 @@
     }
     if (ST.list.isOpen()) { if (!(S.search !== null ? searchKey(k) : listKey(k))) return; }
     else if (S.menuOpen) {
-      if (k === KEY.UP) moveMenu(-1);
-      else if (k === KEY.DOWN) moveMenu(1);
+      if (k === KEY.UP) moveMenu(-1, 0);
+      else if (k === KEY.DOWN) moveMenu(1, 0);
+      else if (k === KEY.LEFT) moveMenu(0, -1);
+      else if (k === KEY.RIGHT) moveMenu(0, 1);
       else if (k === KEY.ENTER) chooseMode();
       else if (k === KEY.BACK || k === KEY.ESC || k === KEY.BLUE) openMenu(false);
       else return;

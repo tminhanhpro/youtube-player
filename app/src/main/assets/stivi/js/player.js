@@ -71,7 +71,8 @@
     box = el;
     vid = D.createElement('video');
     vid.setAttribute('playsinline', ''); vid.setAttribute('tabindex', '-1');
-    vid.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;background:#000;display:none';
+    vid.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;background:transparent;display:none';
+    vid.setAttribute('poster', 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');   // poster trong suot: WebView Android khong hien nut play tron mac dinh
     box.appendChild(vid);
   }
 
