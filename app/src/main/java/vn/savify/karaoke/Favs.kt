@@ -265,3 +265,75 @@ object FavBackup {
         return fileOf(ctx, i).delete()
     }
 }
+
+
+/** Kenh ghim (chi dung trong STUBE): n = ten kenh, v = ma 1 video cua kenh, a = anh dai dien. Khoa "pins", dong bo theo tai khoan. */
+data class PinChannel(val name: String, val videoId: String, val avatar: String = "")
+
+object PinChannels {
+    private const val MAX = 30
+
+    fun load(sp: SharedPreferences): MutableList<PinChannel> {
+        val out = ArrayList<PinChannel>()
+        try {
+            val arr = JSONArray(sp.getString("pins", null) ?: return out)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val n = o.optString("n")
+                val v = o.optString("v")
+                if (n.isNotBlank() && v.isNotBlank() && out.none { it.name.equals(n, true) }) out.add(PinChannel(n, v, o.optString("a")))
+            }
+        } catch (e: Exception) {
+        }
+        return out
+    }
+
+    fun save(sp: SharedPreferences, list: List<PinChannel>) {
+        val arr = JSONArray()
+        list.take(MAX).forEach { arr.put(JSONObject().put("n", it.name).put("v", it.videoId).put("a", it.avatar)) }
+        sp.edit().putString("pins", arr.toString()).apply()
+    }
+
+    /** Ma video moi nhat da thay cua tung kenh ghim (chi tren may nay): de biet kenh nao co video MOI. */
+    fun seen(sp: SharedPreferences): JSONObject =
+        try { JSONObject(sp.getString("pinseen", null) ?: "{}") } catch (e: Exception) { JSONObject() }
+
+    fun setSeen(sp: SharedPreferences, name: String, id: String) {
+        val j = seen(sp)
+        j.put(name.lowercase(), id)
+        sp.edit().putString("pinseen", j.toString()).apply()
+    }
+}
+
+/** Video dang xem do (STUBE Old): id -> ten, kenh, thoi luong, vi tri (ms), thoi diem. Khoa "resume", chi tren may nay. */
+class ResumeItem(val hit: SearchHit, val posMs: Long, val ts: Long)
+
+object ResumeStore {
+    private const val MAX = 12
+
+    fun load(sp: SharedPreferences): MutableList<ResumeItem> {
+        val out = ArrayList<ResumeItem>()
+        try {
+            val arr = JSONArray(sp.getString("resume", null) ?: return out)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val id = o.optString("i")
+                if (id.isBlank()) continue
+                out.add(ResumeItem(SearchHit(id, o.optString("t"), o.optString("c"), o.optInt("d", 0)), o.optLong("p", 0L), o.optLong("ts", 0L)))
+            }
+        } catch (e: Exception) {
+        }
+        return out
+    }
+
+    fun put(sp: SharedPreferences, h: SearchHit, posMs: Long, durSec: Int) {
+        val list = load(sp).filter { it.hit.videoId != h.videoId }.toMutableList()
+        val dur = if (durSec > 0) durSec else h.durationSec
+        // gan het hoac moi bat dau thi khong tinh la xem do
+        val finished = dur > 0 && posMs > (dur - 20) * 1000L
+        if (!finished && posMs >= 30_000L) list.add(0, ResumeItem(SearchHit(h.videoId, h.title, h.channel, dur), posMs, System.currentTimeMillis()))
+        val arr = JSONArray()
+        list.take(MAX).forEach { arr.put(JSONObject().put("i", it.hit.videoId).put("t", it.hit.title).put("c", it.hit.channel).put("d", it.hit.durationSec).put("p", it.posMs).put("ts", it.ts)) }
+        sp.edit().putString("resume", arr.toString()).apply()
+    }
+}

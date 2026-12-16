@@ -18,8 +18,8 @@ import java.text.Normalizer
  *  - hch / hcp = thoi diem xoa het Lich su / Da phat; rm = bia mo khi xoa 1 bai: bai nao nghe truoc moc do se bi bo o moi TV.
  */
 object SyncCore {
-    val COLLS = listOf("favs", "favpl", "chs", "kfavs")
-    val CAP = mapOf("favs" to 300, "favpl" to 300, "chs" to 800, "kfavs" to 300)
+    val COLLS = listOf("favs", "favpl", "chs", "kfavs", "pins")
+    val CAP = mapOf("favs" to 300, "favpl" to 300, "chs" to 800, "kfavs" to 300, "pins" to 30)
     const val HIST_CLOUD = 1500
     const val PLAYED_CLOUD = 600
     const val KHIST_CLOUD = 600   // lich su "bai hay hat" rieng cua che do KARAOKE

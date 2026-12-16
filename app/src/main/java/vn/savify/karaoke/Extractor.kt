@@ -471,6 +471,57 @@ object SearchService {
         }
     }
 
+    /** Tat ca playlist cua 1 kenh (tab Danh sach phat), theo ma kenh UC... hoac 1 ma video cua kenh. Goi tu luong IO; loi thi nem ra. */
+    fun channelPlaylists(videoId: String, ucId: String): List<SearchHit> {
+        val svc = ServiceList.YouTube
+        val chUrl: String = if (UC_ID.matches(ucId)) "https://www.youtube.com/channel/$ucId" else {
+            if (!PL_ID.matches(videoId)) throw IllegalArgumentException("thiếu mã kênh")
+            val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
+            info.uploaderUrl?.takeIf { it.isNotEmpty() } ?: throw IllegalStateException("không có kênh")
+        }
+        val ch = svc.getChannelExtractor(chUrl)
+        ch.fetchPage()
+        val tab = ch.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.PLAYLISTS) } ?: return emptyList()
+        val ex = svc.getChannelTabExtractor(tab)
+        ex.fetchPage()
+        val out = ArrayList<SearchHit>()
+        var page: ListExtractor.InfoItemsPage<out InfoItem> = ex.initialPage
+        var n = 0
+        while (true) {
+            for (it in page.items) {
+                val h = toHit(it) ?: continue
+                if (h.kind == "playlist" && out.none { o -> o.videoId == h.videoId }) out.add(h)
+            }
+            val next = page.nextPage
+            if (next == null || ++n >= 30) break
+            page = ex.getPage(next)
+        }
+        return out
+    }
+
+    /** Anh dai dien cua kenh dang dang video [videoId] (doc bang reflection cho hop moi ban NewPipe). Loi -> chuoi rong. Goi tu luong IO. */
+    fun channelAvatar(videoId: String): String {
+        if (!PL_ID.matches(videoId)) return ""
+        return try {
+            guard {
+                val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
+                var url = ""
+                try {
+                    val l = info.javaClass.getMethod("getUploaderAvatars").invoke(info) as? List<*>
+                    val im = l?.lastOrNull() ?: l?.firstOrNull()
+                    if (im != null) url = (im.javaClass.getMethod("getUrl").invoke(im) as? String) ?: ""
+                } catch (e: Throwable) {
+                }
+                if (url.isEmpty()) {
+                    try { url = (info.javaClass.getMethod("getUploaderAvatarUrl").invoke(info) as? String) ?: "" } catch (e: Throwable) { }
+                }
+                url
+            }
+        } catch (e: Throwable) {
+            ""
+        }
+    }
+
     /** Video lien quan toi 1 video (YouTube goi y ben canh video). Loi -> danh sach rong. Goi tu luong IO. */
     fun related(videoId: String, max: Int): List<SearchHit> {
         if (!PL_ID.matches(videoId)) return emptyList()

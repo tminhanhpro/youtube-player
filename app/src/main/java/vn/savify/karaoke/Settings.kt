@@ -83,6 +83,15 @@ class Settings(ctx: Context) {
         set(v) { sp.edit().putBoolean("settingsTwoCols", v).apply() }
 
     /** Che do giao dien: "music" (Music + Karaoke, mac dinh) | "yt" (YouTube). Nho theo lua chon cua nguoi dung. */
+    /** Che do Old cua STUBE (cho nguoi lon tuoi): chu to, it chip, kenh ghim. Luu theo may. */
+    var ytOld: Boolean
+        get() = sp.getBoolean("ytOld", false)
+        set(v) { sp.edit().putBoolean("ytOld", v).apply() }
+    /** So o moi hang luoi video trong STUBE (2..5). */
+    var ytGridCols: Int
+        get() = sp.getInt("ytGridCols", 4).coerceIn(2, 5)
+        set(v) { sp.edit().putInt("ytGridCols", v.coerceIn(2, 5)).apply() }
+
     var uiMode: String
         get() = sp.getString("uiMode", "music") ?: "music"
         set(v) { sp.edit().putString("uiMode", v).apply() }

@@ -534,6 +534,8 @@ class Controller(
     }
 
     /** Xoa het hang doi tiep theo (bai dang phat khong bi anh huong). */
+    fun queueSize(): Int = queue.size
+
     fun clearQueue() {
         if (queue.isEmpty()) return
         queue.clear()

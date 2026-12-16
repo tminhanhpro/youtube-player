@@ -159,7 +159,7 @@ object CloudSync {
     @Volatile var lastOkAt = 0L
     @Volatile var lastError = ""
 
-    private val COLL_OF = mapOf("favs" to "favs", "favpl" to "favpl", "favch" to "chs", "subs" to "chs", "kfavs" to "kfavs", "khist" to "khist")
+    private val COLL_OF = mapOf("favs" to "favs", "favpl" to "favpl", "favch" to "chs", "subs" to "chs", "kfavs" to "kfavs", "khist" to "khist", "pins" to "pins")
 
     fun code(): String? = sp?.getString(KEY_CODE, null)?.let { cleanCode(it) }
 
@@ -314,6 +314,7 @@ object CloudSync {
                 "favs" -> e.putString("favs", toArr(d, 300).toString())
                 "favpl" -> e.putString("favpl", toArr(d, 300).toString())
                 "kfavs" -> e.putString("kfavs", toArr(d, 300).toString())
+                "pins" -> e.putString("pins", toArr(d, 30).toString())
                 "chs" -> {
                     val favch = JSONArray()
                     val subs = JSONArray()
