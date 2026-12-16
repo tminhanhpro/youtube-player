@@ -28,7 +28,8 @@ object Profiles {
     private val SCOPED = setOf(
         "favs", "favch", "favpl", "subs", "qhist", "qcount", "tslots", "blocked", "quick", "cats2", "cats",
         "feedcache", "relcache", "hotcache", "synccode", "cs_ts", "cs_hash", "cs_hch", "cs_hcp", "cs_rm", "cs_pn",
-        "kfavs", "khist", "cs_hck"   // Yeu thich + lich su rieng cua che do KARAOKE (di theo tai khoan)
+        "kfavs", "khist", "cs_hck",   // Yeu thich + lich su rieng cua che do KARAOKE (di theo tai khoan)
+        "queue"                      // Hang doi phat nhac: moi tai khoan mot hang doi rieng
     )
     private val FILES = listOf("play_history.json", "play_log.json")
 
@@ -104,10 +105,26 @@ object Profiles {
         } catch (e: Exception) {
             return false
         }
-        return reg()?.edit()?.putString("stash_$id", o.toString())?.commit() ?: false
+        val txt = o.toString()
+        if (reg()?.edit()?.putString("stash_$id", txt)?.commit() != true) return false
+        return reg()?.getString("stash_$id", null) == txt   // doc lai kiem tra: khong khop thi KHONG xoa du lieu dang dung
+    }
+
+    /**
+     * Luoi an toan truoc khi xoa du lieu dang dung: neu co Yeu thich thi sao 1 ban Backup (Backup Center) cua ho so sap roi di,
+     * de du co su co gi cung khoi phuc lai duoc. Loi o day khong chan viec doi profile.
+     */
+    private fun safetyBackup(sp: SharedPreferences) {
+        val ctx = app ?: return
+        try {
+            fun has(k: String): Boolean { val t = sp.getString(k, null)?.trim() ?: return false; return t.isNotEmpty() && t != "[]" }
+            if (has("favs") || has("favpl") || has("favch")) FavBackup.create(ctx, sp)
+        } catch (e: Throwable) {
+        }
     }
 
     private fun wipe(sp: SharedPreferences) {
+        CloudSync.quiet()   // xoa/nap du lieu khi doi profile khong duoc tinh la "nguoi dung vua sua" (tranh day du lieu rong len may chu)
         val e = sp.edit()
         for (k in sp.all.keys) if (k in SCOPED) e.remove(k)
         e.commit()
@@ -140,6 +157,7 @@ object Profiles {
             if (s.exists()) s.copyTo(File(ctx.filesDir, f), overwrite = true)
         } catch (x: Exception) {
         }
+        CloudSync.quiet()
     }
 
     /** Nap lai cac bo nho dem trong RAM theo du lieu moi. */
@@ -164,6 +182,7 @@ object Profiles {
         }
         val cur = active()
         if (cur != null && !stash(cur.id, sp)) return null   // khong du cho luu -> khong lam gi, tranh mat du lieu
+        safetyBackup(sp)
         wipe(sp)
         list.add(p); save(list, id)
         reloadSingletons(sp)
@@ -175,6 +194,7 @@ object Profiles {
         val cur = active()
         if (list.none { it.id == id } || cur?.id == id) return false
         if (cur != null && !stash(cur.id, sp)) return false
+        safetyBackup(sp)
         wipe(sp)
         restoreFrom(id, sp)
         save(list, id)

@@ -533,6 +533,43 @@ class Controller(
         bump()
     }
 
+    /** Xoa het hang doi tiep theo (bai dang phat khong bi anh huong). */
+    fun clearQueue() {
+        if (queue.isEmpty()) return
+        queue.clear()
+        bump()
+    }
+
+    /**
+     * Da doi sang profile (tai khoan) khac: bo HET hang doi + bai dang phat cua tai khoan cu, nap hang doi rieng cua tai khoan hien hanh
+     * (da duoc Profiles khoi phuc vao kho cai dat). Neu dang phat nhac thi phat tiep bai dau cua hang doi moi.
+     */
+    fun reloadQueueForProfile() {
+        resolveJob?.cancel()
+        retryJob?.cancel()
+        val wasPlaying = current != null
+        queue.clear()
+        try {
+            val txt = if (settings.restoreQueue) settings.sp.getString("queue", null) else null
+            if (txt != null) {
+                val arr = JSONArray(txt)
+                for (i in 0 until arr.length()) queue.add(QueueItem.fromJson(arr.getJSONObject(i)))
+            }
+        } catch (e: Exception) {
+            queue.clear()
+        }
+        current?.status = "DONE"
+        current = null
+        state = PState.IDLE
+        usingIframe = false
+        halted = false
+        consecutiveFails = 0
+        try { player.stop() } catch (e: Exception) { }
+        try { iframeHost?.stop() } catch (e: Exception) { }
+        persistLocked = false
+        if (queue.isNotEmpty() && wasPlaying) startNext() else bump()
+    }
+
     fun prioritize(itemId: String) {
         val i = queue.indexOfFirst { it.itemId == itemId }
         if (i < 0) throw ApiError(404, "ITEM_NOT_FOUND", "Item not found")
@@ -1357,7 +1394,13 @@ class Controller(
         return o
     }
 
+    /** Dang doi profile: tam khoa ghi hang doi de hang doi cu khong bi ghi de vao du lieu cua profile moi. */
+    @Volatile private var persistLocked = false
+
+    fun lockQueuePersist(on: Boolean) { persistLocked = on }
+
     private fun persist() {
+        if (persistLocked) return
         if (!settings.restoreQueue) return
         try {
             val arr = JSONArray()

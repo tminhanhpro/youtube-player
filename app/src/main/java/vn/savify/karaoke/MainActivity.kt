@@ -1380,8 +1380,13 @@ class MainActivity : Activity(), IframeHost {
         val qf = LinearLayout(this)
         qf.orientation = LinearLayout.HORIZONTAL
         qf.gravity = Gravity.CENTER_VERTICAL
-        queueTotal = lbl("", 18, MUTED, false, 1)
+        queueTotal = lbl("", 14, MUTED, false, 1)
         qf.addView(queueTotal, lin(0, -2, 1f))
+        val clearAll = lbl("Xoá hết", 22, RED, true)
+        focusable(clearAll, box(Color.TRANSPARENT, 14), box(FOCUS, 14, 3, CYAN))
+        clearAll.setPadding(p(14), p(6), p(14), p(6))
+        clearAll.setOnClickListener { clearQueueAll() }
+        qf.addView(clearAll, lin(-2, -2))
         val save = lbl("Lưu", 22, RED, true)
         focusable(save, box(Color.TRANSPARENT, 14), box(FOCUS, 14, 3, CYAN))
         save.setPadding(p(14), p(6), p(14), p(6))
@@ -1394,6 +1399,20 @@ class MainActivity : Activity(), IframeHost {
         qf.addView(paste, lin(-2, -2))
         q.addView(qf, lin(-1, -2, t = 8))
         return q
+    }
+
+    /** Nut "Xoá hết" ben trai nut Lưu: xoá toàn bộ hàng đợi tiếp theo (hỏi lại cho chắc). */
+    private fun clearQueueAll() {
+        val c = core ?: return
+        val n = c.controller.queueItems().size
+        if (n == 0) { toast("Hàng đợi đang trống"); return }
+        confirmDanger(
+            "XOÁ HẾT HÀNG ĐỢI?", "Hàng đợi tiếp theo · $n bài",
+            "Bài đang phát vẫn giữ nguyên. Muốn giữ lại danh sách này thì bấm GIỮ LẠI rồi nhấn “Lưu”.", "XOÁ HẾT"
+        ) {
+            c.controller.clearQueue()
+            toast("Đã xoá hết hàng đợi")
+        }
     }
 
     private fun qBtn(icon: String, red: Boolean, qi: QueueItem, enabled: Boolean, onClick: () -> Unit): View {
@@ -4365,11 +4384,27 @@ class MainActivity : Activity(), IframeHost {
         (focusRow ?: add).requestFocus()
     }
 
+    /**
+     * Thao tac doi profile (doi / tao / xoa): khoa ghi hang doi trong luc doi, xong thi BO HET hang doi cua tai khoan cu
+     * va nap hang doi rieng cua tai khoan hien hanh. [changed] = ket qua cho biet profile that su da doi chua.
+     */
+    private suspend fun <T> profileSwitchOp(c: Core, changed: (T) -> Boolean, block: () -> T): T {
+        c.controller.lockQueuePersist(true)
+        val r = try {
+            withContext(Dispatchers.IO) { CloudSync.exclusive { block() } }
+        } catch (e: Throwable) {
+            c.controller.lockQueuePersist(false)
+            throw e
+        }
+        if (changed(r)) c.controller.reloadQueueForProfile() else c.controller.lockQueuePersist(false)
+        return r
+    }
+
     private fun switchProfile(pf: Profiles.Profile) {
         val c = core ?: return
         toast("Đang chuyển sang profile “${pf.name}”…")
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.switchTo(pf.id, c.settings.sp) } }
+            val ok = profileSwitchOp<Boolean>(c, { it }) { Profiles.switchTo(pf.id, c.settings.sp) }
             if (ok) recreate() else toast("Không đổi được profile (bộ nhớ TV có thể đã đầy)")
         }
     }
@@ -4442,7 +4477,7 @@ class MainActivity : Activity(), IframeHost {
             dlg?.dismiss()
             fun created(code: String?) {
                 scope.launch {
-                    val r = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.create(nm, sel, c.settings.sp) } }
+                    val r = profileSwitchOp<Profiles.Created?>(c, { it?.reload == true }) { Profiles.create(nm, sel, c.settings.sp) }
                     if (r == null) { toast("Không tạo được profile (bộ nhớ TV có thể đã đầy)"); return@launch }
                     if (r.reload) {
                         if (code != null) Profiles.setPendingJoin(code)
@@ -4485,7 +4520,7 @@ class MainActivity : Activity(), IframeHost {
                     "Yêu thích, Kênh đăng ký, Lịch sử của profile này sẽ bị xoá khỏi TV này. Hồ sơ trên đám mây vẫn còn, đăng nhập lại bất cứ lúc nào để lấy về.", "XOÁ PROFILE"
                 ) {
                     scope.launch {
-                        withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.remove(edit.id, c.settings.sp) } }
+                        profileSwitchOp<Unit>(c, { true }) { Profiles.remove(edit.id, c.settings.sp) }
                         toast("Đã xoá profile")
                         recreate()
                     }
@@ -4512,12 +4547,12 @@ class MainActivity : Activity(), IframeHost {
                     }
                     return@launch
                 }
-                val ok = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.switchTo(ex.id, c.settings.sp) } }
+                val ok = profileSwitchOp<Boolean>(c, { it }) { Profiles.switchTo(ex.id, c.settings.sp) }
                 if (ok) { Profiles.setPendingJoin(code); toast("Đang chuyển sang hồ sơ “${ex.name}”…"); recreate() }
                 else toast("Không đổi được profile (bộ nhớ TV có thể đã đầy)")
                 return@launch
             }
-            val r = withContext(Dispatchers.IO) { CloudSync.exclusive { Profiles.create(name, icon, c.settings.sp) } }
+            val r = profileSwitchOp<Profiles.Created?>(c, { it?.reload == true }) { Profiles.create(name, icon, c.settings.sp) }
             if (r == null) { toast("Không tạo được profile (bộ nhớ TV có thể đã đầy)"); return@launch }
             if (r.reload) { Profiles.setPendingJoin(code); toast("Đã tạo profile “$name”, đang chuyển sang…"); recreate(); return@launch }
             updateProfileBtn()

@@ -208,6 +208,13 @@ object CloudSync {
         }
     }
 
+    /** Dang doi profile (xoa / nap lai du lieu): huy lich day len dang cho va bo moc "vua sua" de du lieu rong tam thoi khong bi coi la ban moi nhat. */
+    fun quiet() {
+        lastApplyAt = System.currentTimeMillis()
+        modAt.clear()
+        pushJob?.cancel(); pushJob = null
+    }
+
     fun stopLoop() { loopJob?.cancel(); loopJob = null; pushJob?.cancel(); pushJob = null }
 
     /** Du lieu vua doi -> hen day len sau 8 giay (gom nhieu thay doi lien tiep). */
