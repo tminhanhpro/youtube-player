@@ -575,6 +575,11 @@ class MainActivity : Activity(), IframeHost {
         if (ytMode) {
             if (ytOld()) { if (ytTab == "home") ytTab = "favs"; if (::ytNavRow.isInitialized) ytBuildNav() }
             ytOpenTab(ytTab)
+            // Old dang bat luc mo app -> phat ngau nhien ngay, toan man hinh (nhu vua bat Old)
+            if (ytOld() && !OldAuto.done) {
+                OldAuto.done = true
+                root.postDelayed({ if (ytOld() && core != null) ytStartRandom() }, 1200)
+            }
         }
         coreJobs.add(scope.launch { c.controller.ui.collect { renderUi(it) } })
         coreJobs.add(scope.launch { c.controller.search.collect { renderSearch(it) } })
@@ -7213,7 +7218,7 @@ class MainActivity : Activity(), IframeHost {
         toast(if (on) "Old BẬT: chữ to, ít nút, kênh ghim" else "Old TẮT: giao diện đầy đủ")
         if (ytMode && core != null) ytOpenTab(if (on) "favs" else "home")
         oldBtnView.post { oldBtnView.requestFocus() }
-        if (on && ytMode && core != null) ytStartRandom()
+        if (on && ytMode && core != null) { OldAuto.done = true; ytStartRandom() }
     }
     private lateinit var idleBg: ImageView
     private var ytWatching = false

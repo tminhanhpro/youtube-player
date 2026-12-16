@@ -337,3 +337,8 @@ object ResumeStore {
         sp.edit().putString("resume", arr.toString()).apply()
     }
 }
+
+/** Co cho ca tien trinh: Old tu phat ngau nhien 1 lan moi lan mo app (Activity bi tao lai thi khong phat lai). */
+object OldAuto {
+    @Volatile var done = false
+}
