@@ -295,6 +295,14 @@ object Resolver {
         }.also { it.isDaemon = true }.start()
     }
 
+    fun isInflight(id: String): Boolean = inflight.contains(id)
+
+    /** Dang giai ma san (do tro vao video) thi doi no xong thay vi giai ma lai tu dau. Goi tu luong IO. */
+    fun waitInflight(id: String, maxMs: Long) {
+        var w = 0L
+        while (inflight.contains(id) && w < maxMs) { Thread.sleep(40); w += 40 }
+    }
+
     fun invalidate(id: String) {
         cache.keys.removeAll { it.startsWith("$id|") }
     }

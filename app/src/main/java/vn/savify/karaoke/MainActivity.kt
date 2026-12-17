@@ -578,7 +578,7 @@ class MainActivity : Activity(), IframeHost {
             // Old dang bat luc mo app -> phat ngau nhien ngay, toan man hinh (nhu vua bat Old)
             if (ytOld() && !OldAuto.done) {
                 OldAuto.done = true
-                root.postDelayed({ if (ytOld() && core != null) ytStartRandom() }, 1200)
+                root.postDelayed({ if (ytOld() && core != null) ytStartRandom() }, 250)
             }
         }
         coreJobs.add(scope.launch { c.controller.ui.collect { renderUi(it) } })
@@ -1049,6 +1049,14 @@ class MainActivity : Activity(), IframeHost {
         mixBtn.contentDescription = "Mix của tôi: phát ngẫu nhiên các bài hay nghe"
         mixBtn.setOnClickListener { playMyMix() }
         row.addView(mixBtn, lin(-2, p(56), l = 8))
+        val diceBtn = FrameLayout(this)
+        focusable(diceBtn, box(0xFF00897B.toInt(), 28), box(0xFF00897B.toInt(), 28, 4, CYAN))
+        val diceTv = lbl("🎲", 28, Color.WHITE, true)
+        diceTv.gravity = Gravity.CENTER
+        diceBtn.addView(diceTv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        diceBtn.contentDescription = "Phát ngẫu nhiên (không đưa vào hàng đợi)"
+        diceBtn.setOnClickListener { startRandomPlay() }
+        row.addView(diceBtn, lin(p(56), p(56), l = 8))
         val fyBtn = LinearLayout(this)
         fyBtn.orientation = LinearLayout.HORIZONTAL
         fyBtn.gravity = Gravity.CENTER
@@ -1714,7 +1722,8 @@ class MainActivity : Activity(), IframeHost {
 
         val power = dockCircle("power", 0xFF455A64.toInt(), "Tắt màn hình (nhạc vẫn phát)") { blackoutOn() }
         val hist = dockEmoji("🕘", 0xFF6D4C41.toInt(), "Bài đã phát") { showPlayedLog() }
-        return dockRow(listOf(home, favBtn2, queueToggleBtn2, fsBtn, power, hist))
+        val rnd = dockEmoji("🎲", 0xFF00897B.toInt(), "Phát ngẫu nhiên") { startRandomPlay() }
+        return dockRow(listOf(home, rnd, favBtn2, queueToggleBtn2, fsBtn, power, hist))
     }
 
     /** Hang duoi cung: Nhac trong may | Tai ve | QR ket noi | Cai dat | Giao dien sang-toi. */
@@ -6857,6 +6866,64 @@ class MainActivity : Activity(), IframeHost {
             .take(60).mapNotNull { hit[it] }
     }
 
+    private val randomRecent = LinkedHashSet<String>()
+
+    /** Lo bai ngau nhien theo thoi quen nghe (lich su + yeu thich). It bai (<25) thi them bai MOI tuong tu (lien quan toi bai hay nghe); chua co gi thi lay thinh hanh. */
+    private suspend fun randomBatch(): List<SearchHit> {
+        val c = core ?: return emptyList()
+        val base = withContext(Dispatchers.Main) { buildMixList() }
+        val out = ArrayList<SearchHit>(base)
+        suspend fun addRelated(seeds: List<SearchHit>) {
+            for (sd in seeds) {
+                val rel: List<SearchHit> = try {
+                    withContext(Dispatchers.IO) { SearchService.related(sd.videoId, 15) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    emptyList()
+                }
+                for (r in rel) {
+                    if (r.kind != "video" || Blocked.isBlocked(r)) continue
+                    if (r.durationSec != 0 && r.durationSec !in 90..1200) continue
+                    if (out.none { it.videoId == r.videoId }) out.add(r)
+                }
+            }
+        }
+        if (base.isEmpty()) {
+            val hot: List<SearchHit> = try {
+                withContext(Dispatchers.IO) { HomeFeed.hotVideos(c.settings.sp) }.filter { it.kind == "video" && !Blocked.isBlocked(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                emptyList()
+            }
+            out.addAll(hot)
+            addRelated(hot.shuffled().take(3))
+        } else if (base.size < 25) {
+            addRelated(base.shuffled().take(5))
+        }
+        var res: List<SearchHit> = out.distinctBy { it.videoId }
+        if (base.size < 25) res = res.shuffled()
+        val fresh = res.filter { it.videoId !in randomRecent }
+        if (fresh.size >= 5) res = fresh
+        for (h in res.take(30)) randomRecent.add(h.videoId)
+        while (randomRecent.size > 120) randomRecent.remove(randomRecent.first())
+        return res
+    }
+
+    /** Nut xuc xac (MUSIC): phat ngau nhien nhu STUBE Old, KHONG tao hang doi; bai phat van vao lich su "Bai da phat". */
+    private fun startRandomPlay() {
+        val c = core ?: return
+        scope.launch {
+            val list = randomBatch()
+            if (list.isEmpty()) { toast("Chưa có bài để phát ngẫu nhiên"); return@launch }
+            stopChannelLoop()
+            for (x in list.take(3)) Resolver.prefetch(x.videoId, c.settings.maxHeight)
+            val n = c.controller.startRandom(list) { randomBatch() }
+            toast(if (n > 0) "🎲 Phát ngẫu nhiên" else "Không phát ngẫu nhiên được")
+        }
+    }
+
     private fun playMyMix() {
         val c = core ?: return
         val picked = buildMixList()
@@ -6897,6 +6964,7 @@ class MainActivity : Activity(), IframeHost {
             }
             if (first != null) list = listOf(first) + list.filter { it.videoId != first.videoId }
             if (list.isEmpty()) { toast("Chưa có video để phát ngẫu nhiên"); return@launch }
+            for (x in list.take(3)) Resolver.prefetch(x.videoId, c.settings.maxHeight)   // giai ma san ngay, song song
             val n = c.controller.replaceAndPlay(list, "TV")
             if (n <= 0) { toast("Không phát ngẫu nhiên được"); return@launch }
             val h = list[0]
@@ -6905,7 +6973,7 @@ class MainActivity : Activity(), IframeHost {
             ytLastCur = h.videoId
             hideSuggest()
             ytEnterWatch(h)
-            ytLoadRelated(h)
+            ytLoadRelatedLater(h)
             toast("🔀 Phát ngẫu nhiên")
             if (!ytOld()) return@launch
             ytFsMix = true
@@ -7534,7 +7602,11 @@ class MainActivity : Activity(), IframeHost {
         if (!old) add("hot", "Thịnh hành") { ytHomeChip(1) }
         add("foryou", "Dành cho bạn") { ytHomeChip(0) }
         add("favs", "Yêu thích") { ytOpenTab("favs") }
-        if (old) for (pn in pins) add("pin:" + pn.name.lowercase(), pn.name) { ytOpenPin(pn) }
+        if (old) for (g in pinGroups()) {
+            val f = g[0].folder
+            if (f.isEmpty()) add("pin:" + g[0].name.lowercase(), g[0].name) { ytOpenPin(g[0]) }
+            else add("folder:" + f.lowercase(), "📁 " + f + " (" + g.size + ")") { showFolderDialog(f) }
+        }
         if (!old) {
             add("music", "Âm nhạc") { ytHomeChip(2) }
             add("anime", "Hoạt hình") { ytHomeChip(6) }
@@ -7582,6 +7654,18 @@ class MainActivity : Activity(), IframeHost {
             b.contentDescription = label
             b.setOnClickListener { act() }
             if (pin != null) b.setOnLongClickListener { showPinMenu(pin); true }
+            if (old && key.startsWith("folder:")) {
+                val fname = pins.firstOrNull { it.folder.isNotEmpty() && "folder:" + it.folder.lowercase() == key }?.folder ?: ""
+                if (fname.isNotEmpty()) {
+                    b.setOnLongClickListener { showFolderMenu(fname); true }
+                    if (pins.any { it.folder.equals(fname, true) && pinNew.contains(it.name.lowercase()) }) {
+                        val nb = lbl("MỚI", 17, Color.WHITE, true)
+                        nb.background = box(0xFFE53935.toInt(), 10)
+                        nb.setPadding(p(8), p(2), p(8), p(2))
+                        b.addView(nb, lin(-2, -2, l = 8))
+                    }
+                }
+            }
             ytNavBtns[key] = b
             if (old) {
                 b.setPadding(p(if (pin != null) 8 else 22), 0, p(22), 0)
@@ -7603,7 +7687,7 @@ class MainActivity : Activity(), IframeHost {
             if (url.isEmpty()) return@launch
             val i = pins.indexOfFirst { it.name.equals(pin.name, true) }
             if (i >= 0) {
-                pins[i] = PinChannel(pins[i].name, pins[i].videoId, url)
+                pins[i] = pins[i].copy(avatar = url)
                 PinChannels.save(sp, pins)
             }
             Img.load(iv, url)
@@ -7648,7 +7732,7 @@ class MainActivity : Activity(), IframeHost {
             if (latest != null && sp != null) PinChannels.setSeen(sp, pin.name, latest)
             if (ytOld() && ::ytNavRow.isInitialized && ytTab.startsWith("pin:")) { val keep = ytNavBtns[ytTab]?.hasFocus() == true; ytBuildNav(); if (keep) ytNavBtns[ytTab]?.requestFocus() }
         }
-        val nb = ytNavBtns[ytTab]
+        val nb = ytNavBtns[ytTab] ?: ytNavBtns[chipKeyOf(pin)]
         val cf = currentFocus
         if (nb != null && (cf == null || ytCards.contains(cf) || cf === nb)) nb.post { nb.requestFocus() }
     }
@@ -7674,11 +7758,153 @@ class MainActivity : Activity(), IframeHost {
         if (was) ytOpenTab("favs")
     }
 
-    private fun showPinMenu(pin: PinChannel) {
-        menuSheet("Kênh ghim: ${pin.name}", listOf(
-            Pair("📌  Bỏ ghim kênh này") { removePin(pin) },
+    /** Nhom hien thi tren hang chip: moi kenh le la 1 nhom; cac kenh cung thu muc gop thanh 1 nhom (o vi tri kenh dau tien cua thu muc). */
+    private fun pinGroups(): MutableList<MutableList<PinChannel>> {
+        val out = ArrayList<MutableList<PinChannel>>()
+        val fIdx = HashMap<String, Int>()
+        for (pn in pins) {
+            if (pn.folder.isEmpty()) { out.add(mutableListOf(pn)); continue }
+            val k = pn.folder.lowercase()
+            val i = fIdx[k]
+            if (i == null) { fIdx[k] = out.size; out.add(mutableListOf(pn)) } else out[i].add(pn)
+        }
+        return out
+    }
+
+    private fun commitPins(groups: List<List<PinChannel>>, focusKey: String? = null) {
+        val sp = core?.settings?.sp ?: return
+        pins.clear()
+        for (g in groups) pins.addAll(g)
+        PinChannels.save(sp, pins)
+        if (::ytNavRow.isInitialized) {
+            ytBuildNav()
+            if (focusKey != null) ytNavBtns[focusKey]?.let { v -> v.post { v.requestFocus() } }
+        }
+    }
+
+    private fun chipKeyOf(pn: PinChannel): String = if (pn.folder.isEmpty()) "pin:" + pn.name.lowercase() else "folder:" + pn.folder.lowercase()
+
+    /** Doi cho kenh: ngoai thu muc -> doi cho tren hang chip; trong thu muc -> doi cho trong thu muc. */
+    private fun movePin(pin: PinChannel, dir: Int) {
+        val groups = pinGroups()
+        val gi = groups.indexOfFirst { g -> g.any { it.name.equals(pin.name, true) } }
+        if (gi < 0) return
+        if (pin.folder.isEmpty()) {
+            val t = gi + dir
+            if (t !in groups.indices) { toast(if (dir < 0) "Đã ở đầu hàng" else "Đã ở cuối hàng"); return }
+            java.util.Collections.swap(groups, gi, t)
+            commitPins(groups, chipKeyOf(pin))
+        } else {
+            val g = groups[gi]
+            val i = g.indexOfFirst { it.name.equals(pin.name, true) }
+            val t = i + dir
+            if (t !in g.indices) { toast("Đã ở " + (if (dir < 0) "đầu" else "cuối") + " thư mục"); return }
+            java.util.Collections.swap(g, i, t)
+            commitPins(groups)
+            toast("Đã dời")
+        }
+    }
+
+    private fun moveFolder(folder: String, dir: Int) {
+        val groups = pinGroups()
+        val gi = groups.indexOfFirst { it[0].folder.equals(folder, true) }
+        val t = gi + dir
+        if (gi < 0 || t !in groups.indices) { toast(if (dir < 0) "Đã ở đầu hàng" else "Đã ở cuối hàng"); return }
+        java.util.Collections.swap(groups, gi, t)
+        commitPins(groups, "folder:" + folder.lowercase())
+    }
+
+    private fun setPinFolder(pin: PinChannel, folder: String) {
+        val i = pins.indexOfFirst { it.name.equals(pin.name, true) }
+        if (i < 0) return
+        pins[i] = pins[i].copy(folder = folder)
+        commitPins(pinGroups(), if (folder.isEmpty()) "pin:" + pin.name.lowercase() else "folder:" + folder.lowercase())
+        toast(if (folder.isEmpty()) "Đã đưa kênh ra khỏi thư mục" else "Đã cho vào thư mục “$folder”")
+    }
+
+    private fun showPinFolderChooser(pin: PinChannel) {
+        val presets = listOf("Gia đình", "Âm nhạc", "Tin tức", "Giải trí", "Phim", "Học tập", "Thể thao", "Khác")
+        val existing = pins.map { it.folder }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val names = existing + presets.filter { p -> existing.none { it.equals(p, true) } }
+        var dlg: AlertDialog? = null
+        dlg = scrollPickDialog("Cho “${pin.name.take(26)}” vào thư mục", listOf("＋  Thư mục mới (tự đặt tên)…") + names.map { "📁  " + it }) { i, _ ->
+            dlg?.dismiss()
+            if (i == 0) askText("Tên thư mục mới", "") { nn -> setPinFolder(pin, nn) } else setPinFolder(pin, names[i - 1])
+        }
+    }
+
+    private fun showFolderDialog(folder: String) {
+        val members = pins.filter { it.folder.equals(folder, true) }
+        if (members.isEmpty()) return
+        var dlg: AlertDialog? = null
+        val btns = ArrayList<TextView>()
+        dlg = scrollPickDialog("📁 $folder  ·  giữ OK vào kênh: dời / bỏ ghim", members.map { "📺  " + it.name + (if (pinNew.contains(it.name.lowercase())) "  ·  MỚI" else "") }, null, btns) { i, _ ->
+            dlg?.dismiss()
+            ytOpenPin(members[i])
+        }
+        btns.forEachIndexed { i, b -> b.setOnLongClickListener { dlg?.dismiss(); showPinMenu(members[i]); true } }
+    }
+
+    private fun askText(title: String, initial: String, onOk: (String) -> Unit) {
+        var dlg: AlertDialog? = null
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.addView(lbl(title, 26, TXT, true, 2), lin(-1, -2, b = 12))
+        val et = EditText(this)
+        et.setTextColor(TXT)
+        et.sz(24)
+        et.setSingleLine(true)
+        et.setText(initial)
+        et.setSelection(et.text.length)
+        et.background = box(PANEL2, 18, 2, BORDER)
+        et.setPadding(p(18), p(10), p(18), p(10))
+        et.setOnFocusChangeListener { _, f -> et.background = if (f) box(PANEL2, 18, maxOf(p(6), 4), RING) else box(PANEL2, 18, 2, BORDER) }
+        body.addView(et, lin(-1, p(64)))
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        val ok = sheetBtn("Lưu", true) {
+            val t = et.text.toString().trim().take(24)
+            if (t.isEmpty()) toast("Tên không được để trống") else { dlg?.dismiss(); onOk(t) }
+        }
+        val cancel = sheetBtn("Hủy", false) { dlg?.dismiss() }
+        row.addView(ok, lin(0, p(56), 1f, r = 10))
+        row.addView(cancel, lin(0, p(56), 1f))
+        body.addView(row, lin(-1, -2, t = 14))
+        dlg = showSheet(body, 760)
+        et.post { et.requestFocus() }
+    }
+
+    private fun renameFolder(folder: String) {
+        askText("Đổi tên thư mục", folder) { nn ->
+            for (k in pins.indices) if (pins[k].folder.equals(folder, true)) pins[k] = pins[k].copy(folder = nn)
+            commitPins(pinGroups(), "folder:" + nn.lowercase())
+            toast("Đã đổi tên thành “$nn”")
+        }
+    }
+
+    private fun showFolderMenu(folder: String) {
+        menuSheet("Thư mục: $folder", listOf(
+            Pair("◀  Dời sang trái") { moveFolder(folder, -1) },
+            Pair("▶  Dời sang phải") { moveFolder(folder, 1) },
+            Pair("✏  Đổi tên thư mục") { renameFolder(folder) },
+            Pair("📤  Giải tán thư mục (đưa kênh ra ngoài)") {
+                for (k in pins.indices) if (pins[k].folder.equals(folder, true)) pins[k] = pins[k].copy(folder = "")
+                commitPins(pinGroups())
+                toast("Đã giải tán thư mục “$folder”")
+            },
             Pair("↩  Đóng") {}
         ))
+    }
+
+    private fun showPinMenu(pin: PinChannel) {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add(Pair("◀  Dời sang trái") { movePin(pin, -1) })
+        items.add(Pair("▶  Dời sang phải") { movePin(pin, 1) })
+        items.add(Pair(if (pin.folder.isEmpty()) "📁  Cho vào thư mục…" else "📁  Đổi thư mục…") { showPinFolderChooser(pin) })
+        if (pin.folder.isNotEmpty()) items.add(Pair("📤  Đưa ra khỏi thư mục") { setPinFolder(pin, "") })
+        items.add(Pair("📌  Bỏ ghim kênh này") { removePin(pin) })
+        items.add(Pair("↩  Đóng") {})
+        menuSheet("Kênh ghim: ${pin.name}", items)
     }
 
     /** Menu giu OK tren video o che do Old: it lua chon cho de dung. */
@@ -7801,6 +8027,18 @@ class MainActivity : Activity(), IframeHost {
         return (gw - p(14) * (ytCols - 1)) / ytCols
     }
 
+    private var ytTopPrefetchAt = 0L
+
+    /** Vua tai xong danh sach: giai ma san 3 video dau (cach nhau) de bam la phat ngay. */
+    private fun ytPrefetchTop() {
+        val c = core ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - ytTopPrefetchAt < 4000L) return
+        ytTopPrefetchAt = now
+        val ids = ytCards.mapNotNull { (it.tag as? CardTag)?.hit }.filter { it.kind == "video" }.take(3).map { it.videoId }
+        ids.forEachIndexed { i, id -> root.postDelayed({ Resolver.prefetch(id, c.settings.maxHeight) }, 300L * i) }
+    }
+
     private fun ytAppend(hits: List<SearchHit>) {
         val cw = ytCardW()
         for (h in hits) {
@@ -7818,6 +8056,7 @@ class MainActivity : Activity(), IframeHost {
             ytCards.add(cv)
             ytRowN++
         }
+        ytPrefetchTop()
     }
 
     private fun ytCard(h: SearchHit, idx: Int, cw: Int): View {
@@ -7852,7 +8091,7 @@ class MainActivity : Activity(), IframeHost {
         val pre = Runnable { if (h.kind == "video") core?.settings?.let { Resolver.prefetch(h.videoId, it.maxHeight) } }
         c.setOnFocusChangeListener { _, f ->
             if (f && ytCards.indexOf(c) >= ytCards.size - ytCols * 2) ytMoreFn?.invoke()
-            if (f) c.postDelayed(pre, 350) else c.removeCallbacks(pre)   // dung lai >0,35s moi giai ma san
+            if (f) c.postDelayed(pre, 60) else c.removeCallbacks(pre)   // dung lai >0,12s la giai ma san
         }
         return c
     }
@@ -7887,7 +8126,7 @@ class MainActivity : Activity(), IframeHost {
         c.setOnClickListener { ytPlayRelated(h) }
         c.setOnLongClickListener { if (ytOld()) showOldCardMenu(h) else showCardMenu(h); true }
         val pre = Runnable { if (h.kind == "video") core?.settings?.let { Resolver.prefetch(h.videoId, it.maxHeight) } }
-        c.setOnFocusChangeListener { _, f -> if (f) c.postDelayed(pre, 350) else c.removeCallbacks(pre) }
+        c.setOnFocusChangeListener { _, f -> if (f) c.postDelayed(pre, 60) else c.removeCallbacks(pre) }
         return c
     }
 
@@ -8184,7 +8423,7 @@ class MainActivity : Activity(), IframeHost {
         ytLastCur = h.videoId
         ytEnterWatch(h)
         playNowItem(h.videoId, h.title, h.channel, h.durationSec)
-        ytLoadRelated(h)
+        ytLoadRelatedLater(h)
         ytResumeSeek(h)
         ytChannelAutoplay(h)
     }
@@ -8211,6 +8450,7 @@ class MainActivity : Activity(), IframeHost {
         val pin = pinOf(h.channel) ?: return
         val c = core ?: return
         scope.launch {
+            delay(2500)
             val list: List<SearchHit> = try {
                 withContext(Dispatchers.IO) { SearchService.search("ch:" + pin.videoId, 0, false).first }
             } catch (e: CancellationException) {
@@ -8277,6 +8517,16 @@ class MainActivity : Activity(), IframeHost {
         val back = ytReturnFocus
         val tgt: View? = if (back != null && back.isAttachedToWindow && ytCards.contains(back)) back else (ytCards.firstOrNull() ?: ytNavBtns[ytTab])
         tgt?.post { tgt.requestFocus() }
+    }
+
+    /** Cho video chay truoc (~1,5s) roi moi tai danh sach lien quan, de mang uu tien giai ma + phat. */
+    private fun ytLoadRelatedLater(h: SearchHit) {
+        ytRelFor = h.videoId
+        ytRelBox.removeAllViews()
+        scope.launch {
+            delay(1200)
+            if (ytRelFor == h.videoId && ytWatching) ytLoadRelated(h)
+        }
     }
 
     private fun ytLoadRelated(h: SearchHit) {
@@ -8346,6 +8596,7 @@ class MainActivity : Activity(), IframeHost {
             Spec("gear", null, 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() },
             Spec("power", null, 0xFF455A64.toInt(), "Tắt màn hình") { blackoutOn() },
             Spec(null, "🏠", 0xFF5E35B1.toInt(), "Trang chủ") { showHome() },
+            Spec(null, "🎲", 0xFF00897B.toInt(), "Phát ngẫu nhiên") { startRandomPlay() },
             Spec("karaoke", null, 0xFFE53935.toInt(), "Karaoke") { toggleKaraokeFromTv() },
             Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
         )

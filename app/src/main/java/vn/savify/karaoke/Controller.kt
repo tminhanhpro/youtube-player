@@ -173,7 +173,7 @@ class Controller(
         .setLoadControl(
             DefaultLoadControl.Builder()
                 // dem nhieu hon (30-60 giay) de khong bi dung khi mang chap chon; bat dau/tiep tuc phat som hon
-                .setBufferDurationsMs(30_000, 60_000, 1_000, 3_000)
+                .setBufferDurationsMs(30_000, 60_000, 350, 2_500)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )
@@ -452,7 +452,34 @@ class Controller(
     }
 
     /** Thay toan bo hang doi bang [hits] va phat ngay bai dau. Tra ve so bai da dua vao hang doi/phat. */
+    /** Che do ngau nhien (nut xuc xac): phat lan luot cac bai, KHONG dua vao hang doi; het thi tu xin them qua [supplier]. */
+    @Volatile var randomMode = false
+    private var randomSupplier: (suspend () -> List<SearchHit>)? = null
+
+    fun startRandom(hits: List<SearchHit>, supplier: suspend () -> List<SearchHit>): Int {
+        val vids = hits.filter { it.kind == "video" }.distinctBy { it.videoId }
+        if (vids.isEmpty()) return 0
+        queue.clear()
+        queueVersion++
+        seedPool.clear()
+        seedPool.addAll(vids.map { QueueItem(videoId = it.videoId, title = it.title, channel = it.channel, durationSec = it.durationSec, source = "SEED") })
+        randomMode = true
+        randomSupplier = supplier
+        userPaused = false
+        halted = false
+        startNext()
+        return vids.size
+    }
+
+    private fun leaveRandom() {
+        if (!randomMode) return
+        randomMode = false
+        randomSupplier = null
+        seedPool.clear()
+    }
+
     fun replaceAndPlay(hits: List<SearchHit>, addedBy: String?): Int {
+        leaveRandom()
         val vids = hits.filter { it.kind == "video" }.distinctBy { it.videoId }
         if (vids.isEmpty()) return 0
         queue.clear()
@@ -487,6 +514,7 @@ class Controller(
         videoId: String, title: String?, channel: String?, durationSec: Int,
         addedBy: String?, position: String, force: Boolean
     ): QueueItem {
+        leaveRandom()
         if (queue.size >= 200) throw ApiError(409, "QUEUE_FULL", "Queue is full")
         if (!force && queue.any { it.videoId == videoId }) {
             throw ApiError(409, "DUPLICATE_PENDING", "Already in queue")
@@ -672,7 +700,7 @@ class Controller(
 
     /** Bai se phat tiep theo (dau hang doi, hoac bai goi y tu dong neu hang doi trong) - dung cho dai chu chay. */
     fun peekNextItem(): QueueItem? =
-        queue.firstOrNull() ?: if (settings.seedAutoplay) seedPool.firstOrNull() else null
+        queue.firstOrNull() ?: if (settings.seedAutoplay || randomMode) seedPool.firstOrNull() else null
 
     /** Bat/tat "tu phat bai goi y": ap dung ngay. */
     fun applySeedChange() {
@@ -835,16 +863,24 @@ class Controller(
     }
 
     /** Lay san link bai ke tiep ngay khi no len dau hang doi, de bam chuyen bai la phat lien. */
+    private val prefetchedIds = HashSet<String>()
+
     private fun prefetchHead() {
-        val next = queue.firstOrNull() ?: return
-        if (prefetchedId == next.videoId || settings.backend == "IFRAME") return
-        prefetchedId = next.videoId
-        val id = next.videoId
-        scope.launch(Dispatchers.IO) {
-            try {
-                Resolver.resolve(id, settings.maxHeight)
-            } catch (e: Exception) {
-                if (prefetchedId == id) prefetchedId = null
+        if (settings.backend == "IFRAME") return
+        // giai ma san 2 bai ke tiep: bam chuyen bai / het bai la phat gan nhu ngay
+        val cand = if (queue.isNotEmpty()) queue.take(2) else if (randomMode || settings.seedAutoplay) seedPool.take(1) else emptyList()
+        for (next in cand) {
+            val id = next.videoId
+            if (id.startsWith("local:") || !prefetchedIds.add(id)) continue
+            prefetchedId = id
+            if (prefetchedIds.size > 40) prefetchedIds.clear()
+            scope.launch(Dispatchers.IO) {
+                try {
+                    Resolver.resolve(id, settings.maxHeight)
+                } catch (e: Exception) {
+                    prefetchedIds.remove(id)
+                    if (prefetchedId == id) prefetchedId = null
+                }
             }
         }
     }
@@ -893,7 +929,7 @@ class Controller(
     }
 
     private fun seedNext(): QueueItem? {
-        if (!settings.seedAutoplay) return null
+        if (!settings.seedAutoplay && !randomMode) return null
         if (seedPool.isEmpty()) {
             fillSeed()
             return null
@@ -909,7 +945,10 @@ class Controller(
         scope.launch {
             var got: List<QueueItem> = emptyList()
             try {
-                got = withContext(Dispatchers.IO) { loadSeed() }
+                val sup = randomSupplier
+                got = if (randomMode && sup != null) {
+                    withContext(Dispatchers.IO) { sup() }.map { QueueItem(videoId = it.videoId, title = it.title, channel = it.channel, durationSec = it.durationSec, source = "SEED") }
+                } else withContext(Dispatchers.IO) { loadSeed() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1018,6 +1057,10 @@ class Controller(
 
     private suspend fun resolve(item: QueueItem): Resolved {
         Resolver.cached(item.videoId, settings.maxHeight)?.let { return it }
+        if (Resolver.isInflight(item.videoId)) {
+            withContext(Dispatchers.IO) { Resolver.waitInflight(item.videoId, 8000) }
+            Resolver.cached(item.videoId, settings.maxHeight)?.let { return it }
+        }
         var attempt = 0
         while (true) {
             try {

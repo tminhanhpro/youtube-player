@@ -268,7 +268,7 @@ object FavBackup {
 
 
 /** Kenh ghim (chi dung trong STUBE): n = ten kenh, v = ma 1 video cua kenh, a = anh dai dien. Khoa "pins", dong bo theo tai khoan. */
-data class PinChannel(val name: String, val videoId: String, val avatar: String = "")
+data class PinChannel(val name: String, val videoId: String, val avatar: String = "", val folder: String = "")
 
 object PinChannels {
     private const val MAX = 30
@@ -281,7 +281,7 @@ object PinChannels {
                 val o = arr.getJSONObject(i)
                 val n = o.optString("n")
                 val v = o.optString("v")
-                if (n.isNotBlank() && v.isNotBlank() && out.none { it.name.equals(n, true) }) out.add(PinChannel(n, v, o.optString("a")))
+                if (n.isNotBlank() && v.isNotBlank() && out.none { it.name.equals(n, true) }) out.add(PinChannel(n, v, o.optString("a"), o.optString("s")))
             }
         } catch (e: Exception) {
         }
@@ -290,7 +290,7 @@ object PinChannels {
 
     fun save(sp: SharedPreferences, list: List<PinChannel>) {
         val arr = JSONArray()
-        list.take(MAX).forEach { arr.put(JSONObject().put("n", it.name).put("v", it.videoId).put("a", it.avatar)) }
+        list.take(MAX).forEach { arr.put(JSONObject().put("n", it.name).put("v", it.videoId).put("a", it.avatar).put("s", it.folder)) }
         sp.edit().putString("pins", arr.toString()).apply()
     }
 
