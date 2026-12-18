@@ -631,6 +631,7 @@
   function renderExitAsk() {
     $('exStay').className = 'btn' + (S.exitSel === 0 ? ' sel' : '');
     $('exQuit').className = 'btn' + (S.exitSel === 1 ? ' sel' : '');
+    $('exRefresh').className = 'btn wide' + (S.exitSel === 2 ? ' sel' : '');
   }
   function openExitAsk(on) {
     S.exitAsk = on; S.exitSel = 0; show('exitAsk', on);
@@ -652,7 +653,13 @@
     if (S.exitAsk) {                                                       // bang hoi thoat: nhan het phim
       if (k === KEY.LEFT) { S.exitSel = 0; renderExitAsk(); }
       else if (k === KEY.RIGHT) { S.exitSel = 1; renderExitAsk(); }
-      else if (k === KEY.ENTER) { if (S.exitSel === 1) { openExitAsk(false); P.stop(); exitApp(); } else openExitAsk(false); }
+      else if (k === KEY.DOWN) { S.exitSel = 2; renderExitAsk(); }
+      else if (k === KEY.UP) { if (S.exitSel === 2) S.exitSel = 0; renderExitAsk(); }
+      else if (k === KEY.ENTER) {
+        if (S.exitSel === 1) { openExitAsk(false); P.stop(); exitApp(); }
+        else if (S.exitSel === 2) { openExitAsk(false); toast('Đang làm mới…'); setTimeout(function () { W.location.reload(); }, 250); }   // F5: tai lai STIVI tu dau (nho kenh cuoi)
+        else openExitAsk(false);
+      }
       else if (k === KEY.BACK || k === KEY.ESC) openExitAsk(false);
       e.preventDefault(); return;
     }
@@ -689,7 +696,7 @@
     else if (k === KEY.UP || k === KEY.CHDOWN) switchBy(-1);       // Len / CH- : kenh truoc
     else if (k === KEY.DOWN || k === KEY.CHUP) switchBy(1);        // Xuong / CH+ : kenh sau (theo bang phim o muc 8 cua dac ta: Len = truoc, Xuong = sau)
     else if (k === KEY.BACK || k === KEY.ESC) {                              // Back: dong lop dang mo; o man xem bam 2 lan moi thoat
-      openExitAsk(true);
+      if (W.AndroidHost && W.AndroidHost.confirmExit) { try { W.AndroidHost.confirmExit(); } catch (e) { openExitAsk(true); } } else openExitAsk(true);   // app Android: hop thoat chung 6 nut (native); Tizen: bang HTML
     }
     else return;
     e.preventDefault();

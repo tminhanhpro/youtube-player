@@ -78,7 +78,7 @@ class NetBanner(private val act: Activity, private val refresh: (auto: Boolean) 
         panel.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
 
         btn = tv(24f, Color.WHITE, true)
-        btn.text = "↻  TẢI LẠI NGAY (F5)"
+        btn.text = "TẢI LẠI NGAY (F5)"
         btn.gravity = Gravity.CENTER
         btn.setPadding(dp(22f), dp(14f), dp(22f), dp(14f))
         btn.isFocusable = true

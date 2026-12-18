@@ -278,3 +278,8 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 - **Icon xúc xắc mới**: vẽ bằng code (khối vuông bo góc, 5 chấm khoét rỗng, to và rõ), thay cho emoji 🎲 bị hiện thành 4 chấm khó nhìn trên TV. Dùng ở ô tìm kiếm, hàng nút dưới khung ĐANG PHÁT và vòng nút nhanh (CH+/CH−).
 - **Đệm cả bài phòng mất mạng**: bài đang phát được tải trước toàn bộ phần chưa phát (tối đa 30 phút / 80MB bộ nhớ đệm), nên mất mạng giữa chừng app vẫn hát hết bài. Còn khoảng 20 giây cuối bài mà vẫn mất mạng thì hiện thông báo "SẮP HẾT BÀI — đang mất mạng nên bài kế tiếp chưa phát được"; khi có mạng lại app tự phát bài tiếp bình thường. (Bài nhạc trong máy / đã tải về không bị ảnh hưởng.)
 - **Bảng hỏi thoát to, nền đỏ (mọi chế độ)**: bấm Back để thoát ở Nhạc/STUBE ("THOÁT SPLAYER?"), Karaoke ("THOÁT KARAOKE?") và STIVI ("THOÁT STIVI?") đều hiện bảng **nền đỏ phủ kín màn hình**, chữ trắng rất lớn, 2 nút to **Ở LẠI** (chọn sẵn, tránh bấm nhầm) và **THOÁT**. Trái/Phải để chọn, OK để xác nhận, Back = ở lại. STIVI trước đây chỉ hiện dòng chữ nhỏ "Bấm Back lần nữa".
+- **Hộp thoát chung 6 nút cho cả 4 chế độ (MUSIC, STUBE, KARAOKE, STIVI)**: bấm Back đến bước thoát thì luôn hiện cùng một hộp, nền đỏ phủ kín màn hình, chữ rất lớn:
+  - hàng 1: **Ở LẠI** (chọn sẵn) | **LÀM MỚI (F5)**
+  - hàng 2: **3 chế độ còn lại** (đang ở chế độ nào thì chế độ đó bị ẩn đi) – bấm để chuyển ngay
+  - hàng 3: **THOÁT APP** (đóng hẳn app, tắt cả nhạc/karaoke đang chạy)
+  - Back khi hộp đang hiện = ở lại. STIVI trên app Android dùng cùng hộp này (bản Tizen vẫn dùng bảng HTML cũ).

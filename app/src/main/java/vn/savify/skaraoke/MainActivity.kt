@@ -29,6 +29,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import vn.savify.karaoke.ExitDialog
 import vn.savify.karaoke.NetBanner
 import vn.savify.karaoke.R
 import vn.savify.karaoke.UserGuide
@@ -906,68 +907,36 @@ class MainActivity : Activity(), IframeHost {
 
     private var exitShowing = false
 
-    /** Thong bao thoat: the DO to, chu lon, nam giua man hinh. */
+    /** Hop thoat chung 4 che do (xem ExitDialog): O LAI, LAM MOI, 3 che do con lai, THOAT APP. BACK = o lai. */
     private fun confirmExit() {
         if (exitShowing || isFinishing || isDestroyed) return
         exitShowing = true
-        val sc = (resources.displayMetrics.widthPixels / 1920f).coerceIn(0.4f, 2.5f)
-        fun q(v: Int) = (v * sc).toInt()
-        fun rr(color: Int, r: Int, stroke: Int = 0, sc2: Int = Color.WHITE) = GradientDrawable().also {
-            it.setColor(color); it.cornerRadius = q(r).toFloat(); if (stroke > 0) it.setStroke(q(stroke), sc2)
-        }
-        val d = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val card = LinearLayout(this)
-        card.orientation = LinearLayout.VERTICAL
-        card.gravity = Gravity.CENTER_HORIZONTAL
-        card.background = rr(0xFF7F0000.toInt(), 32, 8)
-        card.setPadding(q(60), q(48), q(60), q(48))
-        fun text(t: String, size: Int, color: Int) = TextView(this).also {
-            it.text = t; it.setTextColor(color); it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, q(size).toFloat())
-            it.typeface = Typeface.DEFAULT_BOLD; it.gravity = Gravity.CENTER
-        }
-        val logo = ImageView(this)
-        logo.setImageResource(R.drawable.logo_mark)
-        logo.adjustViewBounds = true
-        logo.scaleType = ImageView.ScaleType.FIT_CENTER
-        card.addView(logo, LinearLayout.LayoutParams(-2, q(160)))
-        card.addView(text(if (vi()) "THOÁT KARAOKE?" else "EXIT KARAOKE?", 76, Color.WHITE), LinearLayout.LayoutParams(-1, -2))
-        card.addView(
-            text(if (vi()) "Bài đang hát sẽ dừng lại" else "The current song will stop", 42, 0xFFFFE3E3.toInt()),
-            LinearLayout.LayoutParams(-1, -2).also { it.topMargin = q(14) }
+        ExitDialog.show(
+            this, ExitDialog.KARAOKE,
+            onRefresh = { netBanner?.doRefresh(false) },
+            onSwitch = { id -> switchModeFromExitBox(id) },
+            onQuit = {
+                try { stopService(Intent(this, KaraokeService::class.java)) } catch (e: Throwable) { }
+                try { stopService(Intent(this, vn.savify.karaoke.KaraokeService::class.java)) } catch (e: Throwable) { }
+                finishAndRemoveTask()
+            },
+            onDismiss = { exitShowing = false }
         )
-        fun bigBtn(label: String, textColor: Int, normal: Int, focus: Int, ring: Int, act: () -> Unit): TextView {
-            val b = text(label, 58, textColor)
-            b.isFocusable = true
-            b.isClickable = true
-            b.background = rr(normal, 20, 3)
-            b.setOnFocusChangeListener { v, f -> v.background = if (f) rr(focus, 20, 8, ring) else rr(normal, 20, 3) }
-            b.setOnClickListener { act() }
-            return b
+    }
+
+    /** Doi che do tu KARAOKE: dung nhac karaoke roi ve MUSIC/STUBE (man hinh nen) hoac mo STIVI. */
+    private fun switchModeFromExitBox(id: String) {
+        try { stopService(Intent(this, KaraokeService::class.java)) } catch (e: Throwable) { }
+        when (id) {
+            ExitDialog.MUSIC -> { vn.savify.karaoke.Settings(this).uiMode = "music"; finish() }
+            ExitDialog.STUBE -> { vn.savify.karaoke.Settings(this).uiMode = "yt"; finish() }
+            ExitDialog.STIVI -> {
+                try { startActivity(Intent(this, vn.savify.karaoke.StiviActivity::class.java)) } catch (e: Throwable) {
+                    android.widget.Toast.makeText(this, "Không mở được chế độ STIVI", android.widget.Toast.LENGTH_LONG).show()
+                }
+                finish()
+            }
         }
-        val stay = bigBtn(if (vi()) "Ở LẠI" else "STAY", 0xFFD32F2F.toInt(), Color.WHITE, 0xFFFFEB3B.toInt(), Color.BLACK) { d.dismiss() }
-        val quit = bigBtn(if (vi()) "THOÁT" else "EXIT", Color.WHITE, 0xFFE53935.toInt(), 0xFFB71C1C.toInt(), Color.WHITE) {
-            d.dismiss()
-            stopService(Intent(this, KaraokeService::class.java))
-            finish()
-        }
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.addView(stay, LinearLayout.LayoutParams(0, q(140), 1f).also { it.rightMargin = q(20) })
-        row.addView(quit, LinearLayout.LayoutParams(0, q(140), 1f))
-        card.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = q(36) })
-        val wrapBox = android.widget.FrameLayout(this)
-        wrapBox.addView(card, android.widget.FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.72f).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        d.setContentView(wrapBox)
-        d.setOnDismissListener { exitShowing = false }
-        d.setCancelable(true)
-        d.window?.let { w ->
-            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xF2D32F2F.toInt()))   // nen DO phu kin man hinh
-            w.setDimAmount(0f)
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-        }
-        d.show()
-        stay.post { stay.requestFocus() }
     }
 
     /** F5 cho che do Karaoke: cap nhat IP/QR theo mang moi va phat lai bai dang ket. */

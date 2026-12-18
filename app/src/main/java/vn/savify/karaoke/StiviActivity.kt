@@ -155,6 +155,10 @@ class StiviActivity : Activity() {
         @JavascriptInterface
         fun exit() { runOnUiThread { finish() } }
 
+        /** Back o man xem: hop thoat chung 4 che do (O LAI, LAM MOI, 3 che do con lai, THOAT APP). */
+        @JavascriptInterface
+        fun confirmExit() { runOnUiThread { showExitBox() } }
+
         @JavascriptInterface
         fun switchMode(id: String) {
             runOnUiThread {
@@ -173,6 +177,24 @@ class StiviActivity : Activity() {
                 }
             }
         }
+    }
+
+    private var exitBoxShowing = false
+
+    private fun showExitBox() {
+        if (exitBoxShowing || isFinishing || isDestroyed) return
+        exitBoxShowing = true
+        ExitDialog.show(
+            this, ExitDialog.STIVI,
+            onRefresh = { reloadStivi(false) },
+            onSwitch = { id -> Host().switchMode(if (id == ExitDialog.STUBE) "youtube" else id) },
+            onQuit = {
+                try { stopService(Intent(this, KaraokeService::class.java)) } catch (e: Throwable) { }
+                try { stopService(Intent(this, vn.savify.skaraoke.KaraokeService::class.java)) } catch (e: Throwable) { }
+                finishAndRemoveTask()
+            },
+            onDismiss = { exitBoxShowing = false }
+        )
     }
 
     private fun sendKey(code: Int) {
