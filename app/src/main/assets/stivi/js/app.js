@@ -11,7 +11,7 @@
   function show(id, on) { $(id).className = on ? '' : 'hidden'; }
   function ls(k, v) { try { if (v === undefined) return W.localStorage.getItem(k); W.localStorage.setItem(k, String(v)); } catch (e) { } return null; }
 
-  var S = { channels: [], groups: [], idx: -1, want: -1, menuOpen: false, menuSel: 2, grp: -1, prev: -1, dir: 1, skipOn: false, skipRun: 0, fails: {}, retry: 0, aspect: 'auto', quality: 'auto', engine: 'auto', eng: {}, sleepMin: 0, sleepAt: 0, errShown: false, search: null, cfg: {}, extra: [], source: 'nhung', confirm: '', exitArm: false, startList: false, viewIdx: [], allGroups: [], fav: {} };   // grp: -1 = Tat ca; viewIdx = chi so goc cua cac kenh dang hien trong danh sach   // want = kenh dang cho phat (bam nhieu lan lien tiep)
+  var S = { channels: [], groups: [], idx: -1, want: -1, menuOpen: false, menuSel: 2, grp: -1, prev: -1, dir: 1, skipOn: false, skipRun: 0, fails: {}, retry: 0, aspect: 'auto', quality: 'auto', engine: 'auto', eng: {}, sleepMin: 0, sleepAt: 0, errShown: false, search: null, cfg: {}, extra: [], source: 'nhung', confirm: '', exitArm: false, exitAsk: false, exitSel: 0, startList: false, viewIdx: [], allGroups: [], fav: {} };   // grp: -1 = Tat ca; viewIdx = chi so goc cua cac kenh dang hien trong danh sach   // want = kenh dang cho phat (bam nhieu lan lien tiep)
 
   /* ---------- thong bao ---------- */
   var toastT = 0;
@@ -627,6 +627,15 @@
   });
 
   var exitT = 0;
+  /* Bang hoi thoat to, nen do: Trai/Phai chon, OK xac nhan, Back = o lai. Mac dinh chon "O LAI" de bam nham khong thoat. */
+  function renderExitAsk() {
+    $('exStay').className = 'btn' + (S.exitSel === 0 ? ' sel' : '');
+    $('exQuit').className = 'btn' + (S.exitSel === 1 ? ' sel' : '');
+  }
+  function openExitAsk(on) {
+    S.exitAsk = on; S.exitSel = 0; show('exitAsk', on);
+    if (on) renderExitAsk();
+  }
   function exitApp() { try { W.tizen.application.getCurrentApplication().exit(); } catch (e) { try { W.close(); } catch (e2) { } } }
 
   function registerKeys() {
@@ -640,6 +649,13 @@
     var k = e.keyCode;
     if (k === 457) { S.diagOff = 0; openDiag(!S.diagOpen); e.preventDefault(); return; }      // phim INFO: mo / dong nhat ky o bat ky man nao (de chup hinh)
     if (k === KEY.ENTER && (okPress.fired() || okList.fired())) { e.preventDefault(); return; }       // dang giu OK sau khi menu da mo: bo qua phim lap
+    if (S.exitAsk) {                                                       // bang hoi thoat: nhan het phim
+      if (k === KEY.LEFT) { S.exitSel = 0; renderExitAsk(); }
+      else if (k === KEY.RIGHT) { S.exitSel = 1; renderExitAsk(); }
+      else if (k === KEY.ENTER) { if (S.exitSel === 1) { openExitAsk(false); P.stop(); exitApp(); } else openExitAsk(false); }
+      else if (k === KEY.BACK || k === KEY.ESC) openExitAsk(false);
+      e.preventDefault(); return;
+    }
     if (S.diagOpen) {                                                      // E2: man thong tin may - Do xoa nhat ky, OK/Back/Xanh duong dong
       if (k === KEY.RED) { ST.diag.clear(); S.diagOff = 0; renderDiag(); }
       else if (k === KEY.UP) { S.diagOff = Math.max(0, (S.diagOff || 0) - 8); renderDiag(); }
@@ -673,7 +689,7 @@
     else if (k === KEY.UP || k === KEY.CHDOWN) switchBy(-1);       // Len / CH- : kenh truoc
     else if (k === KEY.DOWN || k === KEY.CHUP) switchBy(1);        // Xuong / CH+ : kenh sau (theo bang phim o muc 8 cua dac ta: Len = truoc, Xuong = sau)
     else if (k === KEY.BACK || k === KEY.ESC) {                              // Back: dong lop dang mo; o man xem bam 2 lan moi thoat
-      if (S.exitArm) exitApp(); else { S.exitArm = true; toast('Bấm Back lần nữa để thoát'); clearTimeout(exitT); exitT = setTimeout(function () { S.exitArm = false; }, 2500); }
+      openExitAsk(true);
     }
     else return;
     e.preventDefault();

@@ -23,7 +23,7 @@ import java.io.ByteArrayInputStream
 
 /**
  * Che do 4: STIVI - xem truyen hinh truc tuyen (giao dien HTML trong assets/stivi), chay trong WebView o man hinh rieng.
- * Doi che do trong menu STivi -> Host.switchMode(); Back 2 lan o man xem -> Host.exit() -> quay ve app.
+ * Doi che do trong menu STivi -> Host.switchMode(); Back o man xem -> bang hoi thoat do -> Host.exit() -> quay ve app.
  * Khong can thu vien ngoai: file trong assets duoc cap qua shouldInterceptRequest tai https://appassets.androidplatform.net/stivi/...
  */
 @Suppress("DEPRECATION")

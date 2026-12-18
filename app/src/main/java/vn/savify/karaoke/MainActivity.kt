@@ -5917,43 +5917,44 @@ class MainActivity : Activity(), IframeHost {
         if (exitNoticeShowing || isFinishing || isDestroyed) return
         exitNoticeShowing = true
         dialogs++
-        val d = android.app.Dialog(this)
+        val d = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
         card.gravity = Gravity.CENTER_HORIZONTAL
-        card.background = box(0xFFD32F2F.toInt(), 28, 5, Color.WHITE)
-        card.setPadding(p(44), p(36), p(44), p(36))
+        card.background = box(0xFF7F0000.toInt(), 32, 8, Color.WHITE)
+        card.setPadding(p(60), p(48), p(60), p(48))
         fun centered(t: TextView): TextView { t.gravity = Gravity.CENTER; return t }
-        card.addView(logoView(p(120)))
-        card.addView(centered(lbl("THOÁT SPLAYER?", 46, Color.WHITE, true)), lin(-1, -2))
-        card.addView(centered(lbl("Nhạc / video đang phát sẽ dừng lại", 28, 0xFFFFE3E3.toInt(), true)), lin(-1, -2, t = 10))
+        card.addView(logoView(p(160)))
+        card.addView(centered(lbl("THOÁT SPLAYER?", 76, Color.WHITE, true)), lin(-1, -2))
+        card.addView(centered(lbl("Nhạc / video đang phát sẽ dừng lại", 42, 0xFFFFE3E3.toInt(), true)), lin(-1, -2, t = 10))
         fun bigBtn(text: String, textColor: Int, normal: Int, focus: Int, ring: Int, act: () -> Unit): TextView {
-            val b = lbl(text, 36, textColor, true)
+            val b = lbl(text, 58, textColor, true)
             b.gravity = Gravity.CENTER
             focusable(b, box(normal, 20, 3, Color.WHITE), box(focus, 20, 8, ring))
             b.setOnClickListener { act() }
             return b
         }
         val stay = bigBtn("Ở LẠI", 0xFFD32F2F.toInt(), Color.WHITE, 0xFFFFEB3B.toInt(), Color.BLACK) { d.dismiss() }
-        val quit = bigBtn("THOÁT", Color.WHITE, 0xFF8E0000.toInt(), 0xFF5A0000.toInt(), Color.WHITE) {
+        val quit = bigBtn("THOÁT", Color.WHITE, 0xFFE53935.toInt(), 0xFFB71C1C.toInt(), Color.WHITE) {
             d.dismiss()
             stopService(Intent(this, KaraokeService::class.java))
             finishAndRemoveTask()
         }
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        row.addView(stay, lin(0, p(90), 1f, r = 14))
-        row.addView(quit, lin(0, p(90), 1f))
-        card.addView(row, lin(-1, -2, t = 26))
-        d.setContentView(card)
+        row.addView(stay, lin(0, p(140), 1f, r = 20))
+        row.addView(quit, lin(0, p(140), 1f))
+        card.addView(row, lin(-1, -2, t = 36))
+        val wrapBox = android.widget.FrameLayout(this)
+        wrapBox.addView(card, android.widget.FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.72f).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        d.setContentView(wrapBox)
         d.setOnDismissListener { dialogs--; exitNoticeShowing = false }
         d.setCancelable(true)
         d.window?.let { w ->
-            w.setBackgroundDrawableResource(android.R.color.transparent)
-            w.setDimAmount(0.75f)
-            w.setGravity(Gravity.CENTER)
-            w.setLayout((resources.displayMetrics.widthPixels * 0.62f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xF2D32F2F.toInt()))   // nen DO phu kin man hinh
+            w.setDimAmount(0f)
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
         }
         d.show()
         stay.post { stay.requestFocus() }

@@ -90,3 +90,13 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#000;color:#fff;f
 #sortBox{z-index:60}
 #numBox{z-index:70}
 #toast{z-index:80}
+
+/* Bang hoi thoat: nen DO phu kin man hinh, chu rat lon (Back o man xem) */
+#exitAsk{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(211,47,47,.96);z-index:60}
+#exitAsk .card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:1300px;padding:60px 70px;border-radius:32px;background:#7f0000;border:8px solid #fff;text-align:center}
+#exitAsk .t{font-size:104px;font-weight:bold;color:#fff;line-height:1.1}
+#exitAsk .s{font-size:48px;color:#ffe3e3;margin-top:18px}
+#exitAsk .row{display:flex;margin-top:52px}
+#exitAsk .btn{flex:1;margin:0 14px;padding:34px 0;border-radius:24px;font-size:76px;font-weight:bold;box-sizing:border-box;background:#e53935;color:#fff;border:6px solid #fff}
+#exitAsk .btn.sel{background:#ffeb3b;color:#000;border:10px solid #000}
+#exitAsk #exQuit.sel{background:#fff;color:#b71c1c}
