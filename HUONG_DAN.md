@@ -276,3 +276,4 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
   - Khi thanh đỏ đang hiện: **GIỮ nút OK khoảng 1 giây** trên remote.
   - Hoặc bấm nút **↻ TẢI LẠI NGAY (F5)** trên thanh đỏ (chuột / màn cảm ứng).
 - **Icon xúc xắc mới**: vẽ bằng code (khối vuông bo góc, 5 chấm khoét rỗng, to và rõ), thay cho emoji 🎲 bị hiện thành 4 chấm khó nhìn trên TV. Dùng ở ô tìm kiếm, hàng nút dưới khung ĐANG PHÁT và vòng nút nhanh (CH+/CH−).
+- **Đệm cả bài phòng mất mạng**: bài đang phát được tải trước toàn bộ phần chưa phát (tối đa 30 phút / 80MB bộ nhớ đệm), nên mất mạng giữa chừng app vẫn hát hết bài. Còn khoảng 20 giây cuối bài mà vẫn mất mạng thì hiện thông báo "SẮP HẾT BÀI — đang mất mạng nên bài kế tiếp chưa phát được"; khi có mạng lại app tự phát bài tiếp bình thường. (Bài nhạc trong máy / đã tải về không bị ảnh hưởng.)

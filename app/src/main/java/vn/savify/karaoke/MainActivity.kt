@@ -2065,6 +2065,7 @@ class MainActivity : Activity(), IframeHost {
 
         val msg: String? = when {
             u.message == "net" -> "MẤT MẠNG — đang chờ nối lại để phát tiếp…"
+            u.message == "endnet" -> "SẮP HẾT BÀI — đang mất mạng nên bài kế tiếp chưa phát được. Sẽ tự phát khi có mạng lại."
             u.state == PState.ERROR -> "Không phát được bài này, đang chuyển bài…"
             u.state == PState.IDLE -> ""
             u.state == PState.RESOLVING && !inSession -> "Đang tải bài hát…"

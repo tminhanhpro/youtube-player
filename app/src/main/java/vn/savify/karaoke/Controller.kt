@@ -172,9 +172,10 @@ class Controller(
     )
         .setLoadControl(
             DefaultLoadControl.Builder()
-                // dem nhieu hon (30-60 giay) de khong bi dung khi mang chap chon; bat dau/tiep tuc phat som hon
-                .setBufferDurationsMs(30_000, 60_000, 350, 2_500)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                // dem CA BAI (toi da 30 phut / 80MB): mat mang giua chung van hat het bai; bat dau/tiep tuc phat van som
+                .setBufferDurationsMs(1_800_000, 1_800_000, 350, 2_500)
+                .setTargetBufferBytes(80 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
         )
         .build().also { pl ->
@@ -266,6 +267,7 @@ class Controller(
             try {
                 onSystemVolumeChanged()
                 tick()
+                checkEndOffline()
                 trackListening()
             } catch (e: Exception) {
                 // never let the watchdog die
@@ -891,6 +893,7 @@ class Controller(
         val label = next?.let { it.title + (if (it.addedBy != null) " · ${it.addedBy}" else "") }
         val msg = when {
             netWait -> "net"
+            endNetWarn -> "endnet"
             else -> null
         }
         ui.value = UiState(seq, state, current?.title, label, usingIframe, current == null, msg)
@@ -1225,6 +1228,26 @@ class Controller(
             srcIdx = 0
             Resolver.invalidate(item.videoId)
             playItem(item, if (pos > 5000) pos else 0L)
+        }
+    }
+
+    // ---- sap het bai ma van mat mang: bao truoc de nguoi dung biet bai ke tiep se chua phat duoc ----
+    private var endNetWarn = false
+
+    private fun checkEndOffline() {
+        var want = false
+        val it0 = current
+        if (it0 != null && state == PState.PLAYING && !netWait && !it0.videoId.startsWith("local:") &&
+            sources.getOrNull(srcIdx)?.video?.let { v -> v.startsWith("file:") || v.startsWith("content:") } != true) {
+            val pos = if (usingIframe) iframePos else player.currentPosition
+            var dur = if (usingIframe) iframeDur else player.duration
+            if (dur == C.TIME_UNSET || dur <= 0) dur = it0.durationSec * 1000L
+            val offline = !isOnline() || !vn.savify.karaoke.NetWatch.isUp()
+            want = offline && dur > 0 && dur - pos <= 20_000L
+        }
+        if (want != endNetWarn) {
+            endNetWarn = want
+            publish()
         }
     }
 

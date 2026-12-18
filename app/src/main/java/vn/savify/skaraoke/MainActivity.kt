@@ -588,6 +588,7 @@ class MainActivity : Activity(), IframeHost {
         setQrSize(showWall)
         val msg: String? = when {
             u.message == "net" -> if (vi()) "Mất kết nối mạng, đang thử lại…" else "Network lost, retrying…"
+            u.message == "endnet" -> if (vi()) "SẮP HẾT BÀI — đang mất mạng nên bài kế tiếp chưa phát được. Sẽ tự phát khi có mạng lại." else "Song ending and the network is down - the next song will play when it is back."
             showWall -> if (vi()) "Xin mời quét mã để chọn bài" else "Please scan the QR code to pick a song"
             else -> null
         }
