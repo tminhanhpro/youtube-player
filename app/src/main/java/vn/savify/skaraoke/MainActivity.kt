@@ -29,6 +29,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import vn.savify.karaoke.NetBanner
 import vn.savify.karaoke.R
 import vn.savify.karaoke.UserGuide
 import androidx.media3.common.Player
@@ -58,6 +59,7 @@ class MainActivity : Activity(), IframeHost {
     private lateinit var fx: FxView
     private var qrBig = false
     private var web: WebView? = null
+    private var netBanner: NetBanner? = null
     private var webFailed = false
     private lateinit var idle: TextView
     private lateinit var strip: FrameLayout
@@ -125,6 +127,7 @@ class MainActivity : Activity(), IframeHost {
         buildUi()
         setContentView(root)
         hideSystemBars()
+        netBanner = NetBanner(this) { auto -> netRefresh(auto) }
         // Man hinh khoi dong: wallpaper SPLAYER phu kin ~1.8s roi mo dan
         val splash = ImageView(this)
         splash.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -158,6 +161,7 @@ class MainActivity : Activity(), IframeHost {
 
     override fun onStart() {
         super.onStart()
+        netBanner?.start()
         core?.let {
             attachSurface(it)
             it.controller.attachIframeHost(this)
@@ -166,6 +170,7 @@ class MainActivity : Activity(), IframeHost {
     }
 
     override fun onStop() {
+        netBanner?.stop()
         core?.let {
             it.controller.tvBackground()
             it.controller.attachIframeHost(null)
@@ -961,6 +966,18 @@ class MainActivity : Activity(), IframeHost {
         }
         d.show()
         stay.post { stay.requestFocus() }
+    }
+
+    /** F5 cho che do Karaoke: cap nhat IP/QR theo mang moi va phat lai bai dang ket. */
+    private fun netRefresh(auto: Boolean) {
+        val c = core ?: return
+        try { c.ip.value = Lan.find(applicationContext) } catch (e: Throwable) { }
+        c.controller.recoverNetwork(auto)
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (netBanner?.handleKey(e) == true) return true   // F5 / REFRESH / giu OK khi mat mang
+        return super.dispatchKeyEvent(e)
     }
 
     override fun onBackPressed() {

@@ -175,6 +175,7 @@ class MainActivity : Activity(), IframeHost {
 
     // ---- views ----
     private lateinit var root: FrameLayout
+    private lateinit var netBanner: NetBanner
     private lateinit var dash: LinearLayout
     private lateinit var videoBox: FrameLayout
     private lateinit var surface: SurfaceView
@@ -397,6 +398,7 @@ class MainActivity : Activity(), IframeHost {
         buildUi()
         setContentView(root)
         hideSystemBars()
+        netBanner = NetBanner(this) { auto -> netRefresh(auto) }
         // Man hinh khoi dong: wallpaper SPlayer phu kin ~1.8s roi mo dan
         val splash = ImageView(this)
         splash.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -443,6 +445,7 @@ class MainActivity : Activity(), IframeHost {
 
     override fun onStart() {
         super.onStart()
+        if (::netBanner.isInitialized) netBanner.start()
         core?.let {
             attachSurface(it)
             it.controller.attachIframeHost(this)
@@ -451,6 +454,7 @@ class MainActivity : Activity(), IframeHost {
     }
 
     override fun onStop() {
+        if (::netBanner.isInitialized) netBanner.stop()
         core?.let {
             it.controller.tvBackground()
             it.controller.attachIframeHost(null)
@@ -1051,9 +1055,7 @@ class MainActivity : Activity(), IframeHost {
         row.addView(mixBtn, lin(-2, p(56), l = 8))
         val diceBtn = FrameLayout(this)
         focusable(diceBtn, box(0xFF00897B.toInt(), 28), box(0xFF00897B.toInt(), 28, 4, CYAN))
-        val diceTv = lbl("🎲", 28, Color.WHITE, true)
-        diceTv.gravity = Gravity.CENTER
-        diceBtn.addView(diceTv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        diceBtn.addView(IconView(this, "dice", Color.WHITE), FrameLayout.LayoutParams(p(36), p(36), Gravity.CENTER))
         diceBtn.contentDescription = "Phát ngẫu nhiên (không đưa vào hàng đợi)"
         diceBtn.setOnClickListener { startRandomPlay() }
         row.addView(diceBtn, lin(p(56), p(56), l = 8))
@@ -1683,6 +1685,16 @@ class MainActivity : Activity(), IframeHost {
         return f
     }
 
+    /** Nut tron mau nen + icon ve bang code (dung cho xuc xac: ro hon emoji tren TV). */
+    private fun dockIconBg(icon: String, bg: Int, desc: String, onClick: () -> Unit): FrameLayout {
+        val f = FrameLayout(this)
+        focusable(f, box(bg, DOCK / 2), box(bg, DOCK / 2, 4, CYAN))
+        f.addView(IconView(this, icon, Color.WHITE), FrameLayout.LayoutParams(p(40), p(40), Gravity.CENTER))
+        f.contentDescription = desc
+        f.setOnClickListener { onClick() }
+        return f
+    }
+
     private fun dockSquare(icon: String, desc: String, onClick: () -> Unit): FrameLayout {
         val f = FrameLayout(this)
         focusable(f, box(PANEL2, 22, 2, BORDER), box(FOCUS, 22, 3, CYAN))
@@ -1722,7 +1734,7 @@ class MainActivity : Activity(), IframeHost {
 
         val power = dockCircle("power", 0xFF455A64.toInt(), "Tắt màn hình (nhạc vẫn phát)") { blackoutOn() }
         val hist = dockEmoji("🕘", 0xFF6D4C41.toInt(), "Bài đã phát") { showPlayedLog() }
-        val rnd = dockEmoji("🎲", 0xFF00897B.toInt(), "Phát ngẫu nhiên") { startRandomPlay() }
+        val rnd = dockIconBg("dice", 0xFF00897B.toInt(), "Phát ngẫu nhiên") { startRandomPlay() }
         return dockRow(listOf(home, rnd, favBtn2, queueToggleBtn2, fsBtn, power, hist))
     }
 
@@ -2052,7 +2064,7 @@ class MainActivity : Activity(), IframeHost {
         if (::idleBg.isInitialized) idleBg.visibility = if (showWall) View.VISIBLE else View.GONE
 
         val msg: String? = when {
-            u.message == "net" -> "Mất kết nối mạng, đang thử lại…"
+            u.message == "net" -> "MẤT MẠNG — đang chờ nối lại để phát tiếp…"
             u.state == PState.ERROR -> "Không phát được bài này, đang chuyển bài…"
             u.state == PState.IDLE -> ""
             u.state == PState.RESOLVING && !inSession -> "Đang tải bài hát…"
@@ -3826,6 +3838,18 @@ class MainActivity : Activity(), IframeHost {
             if (countdownTv.text.toString() != n.toString()) countdownTv.text = n.toString()
             if (countdownTv.visibility != View.VISIBLE) countdownTv.visibility = View.VISIBLE
         } else if (countdownTv.visibility != View.GONE) countdownTv.visibility = View.GONE
+    }
+
+    /** F5 cho che do Nhac / YouTube: nap lai mang, phat lai bai dang ket, tai lai trang dang xem. */
+    private fun netRefresh(auto: Boolean) {
+        try { updateNet() } catch (e: Throwable) { }
+        val c = core ?: return
+        try { c.ip.value = Lan.find(applicationContext) } catch (e: Throwable) { }
+        c.controller.recoverNetwork(auto)
+        if (ytMode && !ytWatching && (!auto || netBanner.lastDownMs >= 10_000L)) {
+            try { HomeFeed.clearCache(c.settings.sp) } catch (e: Throwable) { }
+            try { ytOpenTab(ytTab) } catch (e: Throwable) { }
+        }
     }
 
     private fun updateNet() {
@@ -6920,7 +6944,7 @@ class MainActivity : Activity(), IframeHost {
             stopChannelLoop()
             for (x in list.take(3)) Resolver.prefetch(x.videoId, c.settings.maxHeight)
             val n = c.controller.startRandom(list) { randomBatch() }
-            toast(if (n > 0) "🎲 Phát ngẫu nhiên" else "Không phát ngẫu nhiên được")
+            toast(if (n > 0) "Phát ngẫu nhiên" else "Không phát ngẫu nhiên được")
         }
     }
 
@@ -7065,6 +7089,8 @@ class MainActivity : Activity(), IframeHost {
 
     /** Moi phim bam tren remote TV = "co dieu khien": tinh lai 5 giay, dang toan man hinh thi thu nho ngay. */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        // F5 / REFRESH / giu OK khi mat mang: tai lai nhanh (xem NetBanner)
+        if (::netBanner.isInitialized && netBanner.handleKey(e)) return true
         // Phim VOL +/- tren remote TV: doi am luong app (= am luong he thong), hien thanh am luong, khong thu nho man hinh.
         if (e.keyCode == KeyEvent.KEYCODE_VOLUME_UP || e.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val c = core
@@ -8596,7 +8622,7 @@ class MainActivity : Activity(), IframeHost {
             Spec("gear", null, 0xFFEF6C00.toInt(), "Cài đặt") { showSettings() },
             Spec("power", null, 0xFF455A64.toInt(), "Tắt màn hình") { blackoutOn() },
             Spec(null, "🏠", 0xFF5E35B1.toInt(), "Trang chủ") { showHome() },
-            Spec(null, "🎲", 0xFF00897B.toInt(), "Phát ngẫu nhiên") { startRandomPlay() },
+            Spec("dice", null, 0xFF00897B.toInt(), "Phát ngẫu nhiên") { startRandomPlay() },
             Spec("karaoke", null, 0xFFE53935.toInt(), "Karaoke") { toggleKaraokeFromTv() },
             Spec("swap", null, 0xFF8E24AA.toInt(), "Chế độ") { showModeMenu() }
         )

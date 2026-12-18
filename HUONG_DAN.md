@@ -264,3 +264,15 @@ Chi tiết từng bước cho người lớn tuổi: xem file **HUONG_DAN_SUPABA
 - **Thông báo lỗi** mọi kênh không phát được đều là "Không phát được luồng này".
 - **Có tiếng không hình** (Tây Ninh): nếu link chỉ có tiếng quá 3,5 giây thì tự chuyển sang link dự phòng kế tiếp.
 - **STivi (15/12 tối)**: tất cả kênh đã phát được nên danh sách về thứ tự nhóm ban đầu (VTV đầu tiên, VTV1 = số 1). Thứ tự tự sắp xếp trước đó được xóa 1 lần; từ giờ sắp xếp mới sẽ được nhớ như bình thường.
+
+## Cập nhật: báo mất mạng to rõ, tự nhận lại mạng, F5 nhanh, icon xúc xắc mới
+- **Báo mất mạng (mọi chế độ: Nhạc, STUBE, STIVI, Karaoke)**: khi TV mất mạng quá ~2,5 giây, đầu màn hình hiện **thanh ĐỎ chữ lớn** nói rõ bị gì:
+  - *MẤT KẾT NỐI WI-FI* (hoặc *MẠNG LAN* nếu dùng dây): TV không còn nối mạng nào (router tắt / mất điện / rút dây).
+  - *CÓ WI-FI NHƯNG KHÔNG RA ĐƯỢC INTERNET*: vẫn nối Wi-Fi nhưng modem/cáp quang đứt Internet.
+  - Có đồng hồ đếm "Đã mất mạng: …" và hướng dẫn tải lại.
+- **Tự nhận lại mạng**: khi mạng về (cùng Wi-Fi hoặc đã chuyển sang Wi-Fi khác) hiện **thanh XANH "ĐÃ CÓ MẠNG LẠI"** và app tự tải lại sau ~1,5 giây (Nhạc/STUBE/Karaoke: phát lại bài đang kẹt, nạp lại trang đang xem, cập nhật IP/QR; STIVI: tải lại trang nếu mất mạng từ 10 giây trở lên, ngắn hơn thì để kênh tự phát lại).
+- **F5 nhanh (mọi chế độ)**:
+  - Phím **F5** hoặc phím **REFRESH** (bàn phím / remote có phím này) – luôn dùng được, kể cả khi có mạng (để cứu app bị đứng hình).
+  - Khi thanh đỏ đang hiện: **GIỮ nút OK khoảng 1 giây** trên remote.
+  - Hoặc bấm nút **↻ TẢI LẠI NGAY (F5)** trên thanh đỏ (chuột / màn cảm ứng).
+- **Icon xúc xắc mới**: vẽ bằng code (khối vuông bo góc, 5 chấm khoét rỗng, to và rõ), thay cho emoji 🎲 bị hiện thành 4 chấm khó nhìn trên TV. Dùng ở ô tìm kiếm, hàng nút dưới khung ĐANG PHÁT và vòng nút nhanh (CH+/CH−).

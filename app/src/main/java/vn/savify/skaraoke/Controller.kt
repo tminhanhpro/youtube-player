@@ -749,6 +749,30 @@ class Controller(
         failCurrent(item, "PLAYBACK_FAILED")
     }
 
+    /**
+     * F5 / mang vua tro lai: phat lai bai hien tai tu vi tri dang nghe (bo link cu, xoa trang thai loi).
+     * auto = true (mang vua co lai): chi lam khi app dang ket / bao loi; bai dang chay tot thi de yen.
+     * auto = false (nguoi dung bam F5): luon tai lai bai dang phat.
+     */
+    fun recoverNetwork(auto: Boolean) {
+        scope.launch {
+            val item = current ?: return@launch
+            val st = state
+            val stuck = netWait || st == PState.RESOLVING || st == PState.ERROR || st == PState.IDLE
+            if (auto && !stuck) return@launch
+            val pos = if (usingIframe) iframePos else player.currentPosition
+            retryJob?.cancel()
+            netWait = false
+            consecutiveFails = 0
+            exoFailStreak = 0
+            failScreenShown = false
+            reresolved = false
+            srcIdx = 0
+            Resolver.invalidate(item.videoId)
+            playItem(item, if (pos > 5000) pos else 0L)
+        }
+    }
+
     private fun waitNetwork(item: QueueItem, pos: Long) {
         netWait = true
         state = PState.RESOLVING

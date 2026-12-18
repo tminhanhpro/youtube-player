@@ -30,6 +30,7 @@ import java.io.ByteArrayInputStream
 class StiviActivity : Activity() {
 
     private var web: WebView? = null
+    private var banner: NetBanner? = null
 
     companion object {
         private const val HOST = "appassets.androidplatform.net"
@@ -97,6 +98,33 @@ class StiviActivity : Activity() {
         root.addView(w, FrameLayout.LayoutParams(-1, -1))
         w.loadUrl(START)
         w.requestFocus()
+        banner = NetBanner(this) { auto -> reloadStivi(auto) }
+    }
+
+    /**
+     * F5 cho STIVI. Bam tay: tai lai trang tu dau (nho kenh cuoi, tai lai danh sach kenh/EPG).
+     * Tu dong khi co mang lai: mat mang >= 10 giay thi tai lai trang; mat ngan hon thi chi bao trang
+     * "da co mang" de kenh loi tu phat lai (STIVI tu lam viec nay).
+     */
+    private fun reloadStivi(auto: Boolean) {
+        val w = web ?: return
+        if (auto && (banner?.lastDownMs ?: 0L) < 10_000L) {
+            w.evaluateJavascript("window.dispatchEvent(new Event('online'))", null)
+            return
+        }
+        try { w.loadUrl(START) } catch (e: Throwable) {
+            try { w.reload() } catch (e2: Throwable) { }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        banner?.start()
+    }
+
+    override fun onStop() {
+        banner?.stop()
+        super.onStop()
     }
 
     private fun serveAsset(path: String): WebResourceResponse {
@@ -166,6 +194,7 @@ class StiviActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (banner?.handleKey(event) == true) return true   // F5 / REFRESH / giu OK khi mat mang
         val code = mapKey(event.keyCode)
         if (code != 0 && web != null) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) sendKey(code)

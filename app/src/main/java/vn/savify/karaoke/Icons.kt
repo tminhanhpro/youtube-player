@@ -110,6 +110,32 @@ class IconView(ctx: Context, var kind: String, var color: Int = Color.WHITE) : V
                 c.drawRect(10.5f, 4f, 12.5f, 18f, fill)
                 tri(c, 12.5f, 4f, 19f, 8f, 12.5f, 10f)
             }
+            "wifioff" -> {
+                for (r in floatArrayOf(4f, 8f, 12f)) {
+                    c.drawArc(RectF(12f - r, 19f - r, 12f + r, 19f + r), -135f, 90f, false, line)
+                }
+                c.drawCircle(12f, 19f, 1.6f, fill)
+                val sv = line.strokeWidth
+                line.strokeWidth = 3.2f
+                c.drawLine(3.5f, 3.5f, 20.5f, 20.5f, line)
+                line.strokeWidth = sv
+            }
+            "refresh" -> {
+                c.drawArc(RectF(4.5f, 4.5f, 19.5f, 19.5f), -60f, 280f, false, line)
+                tri(c, 17.5f, 1.8f, 21.5f, 8.6f, 13.5f, 7.8f)
+            }
+            "dice" -> {
+                // Xuc xac to, ro: khoi vuong bo goc, 5 cham tron KHOET RONG (lo thung) de nhin ro tren nen mau
+                val d = Path()
+                d.fillType = Path.FillType.EVEN_ODD
+                d.addRoundRect(RectF(2f, 2f, 22f, 22f), 5f, 5f, Path.Direction.CW)
+                d.addCircle(7.6f, 7.6f, 2.1f, Path.Direction.CW)
+                d.addCircle(16.4f, 7.6f, 2.1f, Path.Direction.CW)
+                d.addCircle(12f, 12f, 2.1f, Path.Direction.CW)
+                d.addCircle(7.6f, 16.4f, 2.1f, Path.Direction.CW)
+                d.addCircle(16.4f, 16.4f, 2.1f, Path.Direction.CW)
+                c.drawPath(d, fill)
+            }
             "wifi" -> {
                 for (r in floatArrayOf(4f, 8f, 12f)) {
                     c.drawArc(RectF(12f - r, 19f - r, 12f + r, 19f + r), -135f, 90f, false, line)
