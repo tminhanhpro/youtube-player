@@ -326,25 +326,33 @@ object Resolver {
         val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
         val prog = DeliveryMethod.PROGRESSIVE_HTTP
 
-        val muxed = info.videoStreams.filter { it.deliveryMethod == prog && !it.content.isNullOrEmpty() }
-        val videoOnly = info.videoOnlyStreams.filter {
+        val allMuxed = info.videoStreams.filter { it.deliveryMethod == prog && !it.content.isNullOrEmpty() }
+        val allVideoOnly = info.videoOnlyStreams.filter {
             it.deliveryMethod == prog && it.format == MediaFormat.MPEG_4 && !it.content.isNullOrEmpty()
         }
-        val audios = info.audioStreams.filter { it.deliveryMethod == prog && !it.content.isNullOrEmpty() }
-        val audio = audios.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate }
-            ?: audios.maxByOrNull { it.averageBitrate }
+        val allAudios = info.audioStreams.filter { it.deliveryMethod == prog && !it.content.isNullOrEmpty() }
 
-        val bestMuxed = muxed.filter { heightOf(it) <= maxH }.maxByOrNull { heightOf(it) }
-            ?: muxed.minByOrNull { heightOf(it) }
-        val bestVideo = videoOnly.filter { heightOf(it) <= maxH }.maxByOrNull { heightOf(it) }
-
+        // Link tu client ANDROID/IOS it bi YouTube chan (403) hon link WEB -> thu truoc.
+        // Video va audio phai cung 1 client (cung chu ky/UA) nen chia nhom theo client.
         val out = ArrayList<Src>()
-        if (bestVideo != null && audio != null &&
-            (bestMuxed == null || heightOf(bestVideo) > heightOf(bestMuxed))
-        ) {
-            out.add(Src(bestVideo.content, audio.content))
+        for (rank in 0..2) {
+            val muxed = allMuxed.filter { YtChunkedDataSource.clientRank(it.content) == rank }
+            val videoOnly = allVideoOnly.filter { YtChunkedDataSource.clientRank(it.content) == rank }
+            val audios = allAudios.filter { YtChunkedDataSource.clientRank(it.content) == rank }
+            val audio = audios.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate }
+                ?: audios.maxByOrNull { it.averageBitrate }
+
+            val bestMuxed = muxed.filter { heightOf(it) <= maxH }.maxByOrNull { heightOf(it) }
+                ?: muxed.minByOrNull { heightOf(it) }
+            val bestVideo = videoOnly.filter { heightOf(it) <= maxH }.maxByOrNull { heightOf(it) }
+
+            if (bestVideo != null && audio != null &&
+                (bestMuxed == null || heightOf(bestVideo) > heightOf(bestMuxed))
+            ) {
+                out.add(Src(bestVideo.content, audio.content))
+            }
+            if (bestMuxed != null) out.add(Src(bestMuxed.content, null))
         }
-        if (bestMuxed != null) out.add(Src(bestMuxed.content, null))
         if (out.isEmpty()) throw UnavailableException("No playable stream")
 
         val exp = expireRe.find(out[0].video)?.groupValues?.get(1)?.toLongOrNull()?.times(1000)

@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "YoutubePlayer"
 include(":app")
+include(":extractor")

@@ -13,6 +13,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -1092,15 +1093,17 @@ class Controller(
             failCurrent(item, "PLAYBACK_FAILED")
             return
         }
-        val dsf = DefaultHttpDataSource.Factory()
-            .setUserAgent(Util.UA)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(10_000)
-            .setAllowCrossProtocolRedirects(true)
+        val dsfFor: (String) -> DataSource.Factory = { ua ->
+            DefaultHttpDataSource.Factory()
+                .setUserAgent(ua)
+                .setConnectTimeoutMs(10_000)
+                .setReadTimeoutMs(10_000)
+                .setAllowCrossProtocolRedirects(true)
+        }
         // Tai theo tung doan 4 MB (range=) de YouTube khong bop toc do -> het dung ~10 giay sau vai giay dau
         // Bai da tai ve (file://...) doc thang tu bo nho may, khong qua mang
         val pf = if (s.video.startsWith("file:") || s.video.startsWith("content:")) ProgressiveMediaSource.Factory(DefaultDataSource.Factory(app))
-        else ProgressiveMediaSource.Factory(YtChunkedDataSource.wrap(dsf))
+        else ProgressiveMediaSource.Factory(YtChunkedDataSource.wrap(dsfFor))
         val src = if (s.audio != null) {
             MergingMediaSource(
                 pf.createMediaSource(MediaItem.fromUri(s.video)),

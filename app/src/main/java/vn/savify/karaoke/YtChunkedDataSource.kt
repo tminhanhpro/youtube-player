@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import java.io.IOException
 
@@ -17,7 +18,7 @@ import java.io.IOException
  * Voi link khong phai googlevideo thi chuyen thang cho nguon goc (khong chia doan).
  */
 class YtChunkedDataSource(
-    private val factory: DataSource.Factory,
+    private val factoryFor: (String) -> DataSource.Factory,
     private val chunkSize: Long = CHUNK
 ) : DataSource {
 
@@ -41,7 +42,9 @@ class YtChunkedDataSource(
     override fun open(dataSpec: DataSpec): Long {
         val url = dataSpec.uri.toString()
         val host = dataSpec.uri.host ?: ""
-        val up = factory.createDataSource()
+        // User-Agent phai KHOP voi loai client da lay link (c=ANDROID / c=IOS / WEB) - sai UA => YouTube tra 403
+        val ua = uaFor(url)
+        val up = factoryFor(ua).createDataSource()
         for (l in listeners) up.addTransferListener(l)
         upstream = up
         spec = dataSpec
@@ -59,7 +62,19 @@ class YtChunkedDataSource(
         if (clen != C.LENGTH_UNSET.toLong() && (lim == C.LENGTH_UNSET.toLong() || clen < lim)) lim = clen
         limit = lim
         rn = 0
-        openChunk()
+        try {
+            openChunk()
+        } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            if (e.responseCode != 403 && e.responseCode != 416) throw e
+            // Link khong cho xin theo ?range= (403) -> thu lai kieu thuong: header Range cua ExoPlayer, khong chia doan
+            try { up.close() } catch (x: IOException) { }
+            chunkOpen = false
+            val up2 = factoryFor(ua).createDataSource()
+            for (l in listeners) up2.addTransferListener(l)
+            upstream = up2
+            passthrough = true
+            return up2.open(dataSpec)
+        }
         return if (limit != C.LENGTH_UNSET.toLong()) limit - pos else C.LENGTH_UNSET.toLong()
     }
 
@@ -147,7 +162,26 @@ class YtChunkedDataSource(
         private val STRIP_RE = Regex("[?&](range|rn)=[^&]*")
         private val CLEN_RE = Regex("[?&]clen=(\\d+)")
 
-        fun wrap(upstream: DataSource.Factory): DataSource.Factory =
-            DataSource.Factory { YtChunkedDataSource(upstream) }
+        private val CLIENT_RE = Regex("[?&]c=([A-Za-z0-9_]+)")
+        const val UA_ANDROID = "com.google.android.youtube/19.28.35 (Linux; U; Android 14; GB) gzip"
+        const val UA_IOS = "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)"
+        const val UA_WEB = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+        /** Loai client da tao link (tham so c=) -> 0 ANDROID, 1 IOS, 2 con lai (WEB...). */
+        fun clientRank(url: String): Int = when (CLIENT_RE.find(url)?.groupValues?.get(1)?.uppercase()) {
+            "ANDROID", "ANDROID_VR" -> 0
+            "IOS" -> 1
+            else -> 2
+        }
+
+        fun uaFor(url: String): String = when (CLIENT_RE.find(url)?.groupValues?.get(1)?.uppercase()) {
+            "ANDROID", "ANDROID_VR" -> UA_ANDROID
+            "IOS" -> UA_IOS
+            "WEB", "MWEB" -> UA_WEB
+            else -> UA_WEB
+        }
+
+        fun wrap(factoryFor: (String) -> DataSource.Factory): DataSource.Factory =
+            DataSource.Factory { YtChunkedDataSource(factoryFor) }
     }
 }
