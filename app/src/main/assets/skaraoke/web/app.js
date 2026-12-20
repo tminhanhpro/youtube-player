@@ -868,10 +868,10 @@
     if (sungMode && !(q && ytLink(q))) { showSung(q); return; }
     if (q && reset && ytLink(q)) { showLinkCard(q); return; }
     var eq = effQuery(q);
-    if (!eq) { ++reqId; results = []; curQuery = ''; curRaw = ''; hasMore = false; loading = false; $('results').textContent = ''; $('results-status').textContent = ''; renderRecent(); return; }
+    if (!eq) { ++reqId; results = []; curQuery = ''; curRaw = ''; hasMore = false; loading = false; $('results').textContent = ''; $('results-status').textContent = ''; updateMoreBtn(); renderRecent(); return; }
     if (reset) { page = 0; results = []; hasMore = false; curQuery = eq; curRaw = q; $('results').textContent = ''; if (q) pushRecentLater(q); }
     var my = ++reqId;
-    loading = true;
+    loading = true; loadFailed = false; updateMoreBtn();
     $('results-status').textContent = '';
     var sk = el('li', 'skeleton'); sk.id = 'sk'; $('results').appendChild(sk);
     api('GET', '/api/search?q=' + encodeURIComponent(eq) + '&page=' + page + '&karaoke=' + (karaoke ? 1 : 0) + ((searchMode === 'channel' && q) ? '&channel=' + encodeURIComponent(q) : ''))
@@ -883,11 +883,28 @@
         r.results.forEach(function (it) { results.push(it); appendResult(it); });
         if (!results.length) $('results-status').textContent = t('no_results');
         page = r.page + 1;
+        updateMoreBtn();
+        setTimeout(checkMore, 0);   // trang bi loc het ma van con ket qua -> tai tiep ngay
       }).catch(function (e) {
         if (my !== reqId) return;
-        removeSk(); loading = false; hasMore = false;
+        removeSk(); loading = false;
+        // giu hasMore de bam nut "Tai them" thu lai (khong khoa vinh vien)
         $('results-status').textContent = errText(e);
+        loadFailed = true; updateMoreBtn();
       });
+  }
+  var loadFailed = false;
+  function checkMore() {
+    if (!hasMore || loading || !curQuery || loadFailed) return;
+    var sn = $('sentinel'); if (!sn || $('view-search').hidden) return;
+    var r = sn.getBoundingClientRect();
+    if (r.top < (window.innerHeight || document.documentElement.clientHeight) + 400) doSearch(curRaw, false);
+  }
+  function updateMoreBtn() {
+    var b = $('more-btn'); if (!b) return;
+    var vi = lang === 'vi';
+    b.hidden = !(hasMore && results.length);
+    b.textContent = loadFailed ? '↻ ' + t('search_failed') : (loading ? '…' : '▼ ' + (vi ? 'Tải thêm' : 'Load more'));
   }
   var recentTimer = null;
   function pushRecentLater(q) { clearTimeout(recentTimer); recentTimer = setTimeout(function () { if (q === curRaw) pushRecent(q); }, 1500); }
@@ -941,9 +958,13 @@
   function setupScroll() {
     if (!('IntersectionObserver' in window)) return;
     io = new IntersectionObserver(function (entries) {
-      if (entries[0].isIntersecting && hasMore && !loading && curQuery) doSearch(curRaw, false);
+      if (entries[0].isIntersecting && hasMore && !loading && curQuery && !loadFailed) doSearch(curRaw, false);
     }, { rootMargin: '300px' });
     io.observe($('sentinel'));
+  }
+  function setupMoreBtn() {
+    var b = $('more-btn');
+    if (b) b.addEventListener('click', function () { loadFailed = false; if (hasMore && !loading && curQuery) doSearch(curRaw, false); });
   }
 
   // ------------------------------------------------------------ tabs / sheets
@@ -1264,7 +1285,7 @@
       });
     });
 
-    setupScroll();
+    setupScroll(); setupMoreBtn();
     poll();
   }
 

@@ -10,7 +10,7 @@
       add: 'Add', added: 'Added: ', in_queue: 'In queue', play_next: 'Play next', play_now: 'Play now',
       prioritize: 'Move to top', remove: 'Remove', move_up: 'Move up', move_down: 'Move down', close: 'Close',
       now_playing: 'Now playing', next: 'Next: ', nothing: 'Nothing is waiting. The TV plays suggested songs.',
-      no_results: 'No results', playlist: 'Playlist', pl_open: 'Open playlist', pl_add_all: 'Add whole playlist', pl_added: 'Added from playlist: ', recent: 'Recent searches', loading: 'Loading…',
+      no_results: 'No results', playlist: 'Playlist', pl_open: 'Open playlist', pl_add_all: 'Add whole playlist', pl_added: 'Added from playlist: ', recent: 'Recent searches', loading: 'Loading…', load_more: 'Load more',
       paste_title: 'Add a YouTube link', paste_ph: 'Paste YouTube link or video ID', title_opt: 'Song title (optional)',
       cancel: 'Cancel', menu: 'Settings', language: 'Language', device: 'Your device name',
       karaoke_mode: 'Karaoke mode (append "karaoke" to searches)', reset_pairing: 'Reset pairing',
@@ -46,7 +46,7 @@
       add: 'Thêm', added: 'Đã thêm: ', in_queue: 'Đã chọn', play_next: 'Phát tiếp theo', play_now: 'Phát ngay',
       prioritize: 'Đưa lên đầu', remove: 'Xóa', move_up: 'Lên', move_down: 'Xuống', close: 'Đóng',
       now_playing: 'Đang phát', next: 'Tiếp theo: ', nothing: 'Chưa có bài nào chờ. TV đang phát bài gợi ý.',
-      no_results: 'Không có kết quả', playlist: 'Danh sách phát', pl_open: 'Mở danh sách phát', pl_add_all: 'Thêm cả danh sách phát', pl_added: 'Đã thêm từ danh sách phát: ', recent: 'Tìm gần đây', loading: 'Đang tải…',
+      no_results: 'Không có kết quả', playlist: 'Danh sách phát', pl_open: 'Mở danh sách phát', pl_add_all: 'Thêm cả danh sách phát', pl_added: 'Đã thêm từ danh sách phát: ', recent: 'Tìm gần đây', loading: 'Đang tải…', load_more: 'Tải thêm',
       paste_title: 'Thêm link YouTube', paste_ph: 'Dán link YouTube hoặc mã video', title_opt: 'Tên bài (không bắt buộc)',
       cancel: 'Hủy', menu: 'Cài đặt', language: 'Ngôn ngữ', device: 'Tên điện thoại của bạn',
       karaoke_mode: 'Chế độ karaoke (tự thêm chữ "karaoke" khi tìm)', reset_pairing: 'Đặt lại ghép nối',
@@ -219,9 +219,10 @@
     if (ts.source !== 'tv' || !ts.results) return;
     var inp = $('q');
     if (document.activeElement === inp) return;          // dang go tren dien thoai thi khong ghi de
-    var sameQuery = (ts.query === curRaw && results.length && ts.results.length >= results.length &&
-      ts.results[0].videoId === results[0].videoId);
+    var sameQuery = (ts.query === curRaw && results.length &&
+      ts.results.length && ts.results[0].videoId === results[0].videoId);
     ++reqId; removeSk(); loading = false;
+    var full = (typeof ts.total !== 'number') || ts.results.length >= ts.total;   // TV gui du danh sach (khong bi cat bot)
     if (sameQuery) {                                     // TV tai them -> chi them phan moi, giu vi tri cuon
       for (var i = results.length; i < ts.results.length; i++) { results.push(ts.results[i]); appendResult(ts.results[i]); }
     } else {
@@ -232,7 +233,11 @@
       $('results-status').textContent = results.length ? '' : t('no_results');
       showTab('search'); renderRecent();
     }
-    hasMore = !!ts.hasMore; page = ts.page + 1; loadFailed = false; updateMoreBtn();
+    // Chi theo trang cua TV khi TV gui du; neu bi cat bot (hang nghin ket qua) thi dien thoai tu tai tiep theo trang cua minh
+    if (full || !sameQuery) { hasMore = !!ts.hasMore; page = ts.page + 1; }
+    else if (ts.hasMore) hasMore = true;
+    loadFailed = false; updateMoreBtn();
+    setTimeout(checkMore, 0);
   }
 
   // TV doi che do karaoke -> dien thoai doi theo (TV tu tim lai, dien thoai chi cap nhat o tich)
@@ -929,7 +934,7 @@
   function updateMoreBtn() {
     var b = $('more-btn'); if (!b) return;
     b.hidden = !(hasMore && results.length);
-    b.textContent = loadFailed ? '↻ ' + t('search_failed') : (loading ? t('loading') : '▼');
+    b.textContent = loadFailed ? '↻ ' + t('search_failed') : (loading ? t('loading') : '▼ ' + t('load_more'));
     b.setAttribute('aria-label', 'Load more');
   }
   var recentTimer = null;

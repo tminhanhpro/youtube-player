@@ -2449,7 +2449,7 @@ class MainActivity : Activity(), IframeHost {
 
     /** Dang xem gan cuoi danh sach (hoac danh sach qua ngan de cuon) ma con bai -> tu tai tiep, khong can doi doi focus. */
     private fun maybeAutoLoadMore(sv: SearchState) {
-        if (favMode || sv.loading || !sv.hasMore || sv.error != null || sv.query.isEmpty() || sv.results.isEmpty()) return
+        if (favMode || sv.loading || !sv.hasMore || sv.error != null || sv.query.isEmpty()) return
         val fIdx = (currentFocus?.tag as? CardTag)?.index ?: -1
         val nearEnd = moreView?.hasFocus() == true || (fIdx >= 0 && fIdx >= sv.results.size - 4) || sv.results.size < 12
         if (nearEnd) gridBox.post { tvLoadMore() }
@@ -8017,6 +8017,8 @@ class MainActivity : Activity(), IframeHost {
 
     private fun ytClear() {
         ytGrid.removeAllViews()
+        ytMoreView = null
+        ytMoreHadFocus = false
         ytCards.clear()
         ytShown.clear()
         ytRow = null
@@ -8052,11 +8054,43 @@ class MainActivity : Activity(), IframeHost {
         ids.forEachIndexed { i, id -> root.postDelayed({ Resolver.prefetch(id, c.settings.maxHeight) }, 300L * i) }
     }
 
+    private var ytMoreView: View? = null
+    private var ytMoreHadFocus = false
+    private var ytMoreFocusIdx = 0
+
+    /** Nut "Tai them" o cuoi luoi (STUBE, ca Old): hien khi con ket qua; bam OK/cham de tai tiep, loi mang thi bam lai de thu lai. */
+    private fun ytUpdateMore() {
+        val old = ytMoreView
+        if (old != null && old.hasFocus()) { ytMoreHadFocus = true; ytMoreFocusIdx = ytCards.size }
+        (old?.parent as? ViewGroup)?.removeView(old)
+        ytMoreView = null
+        if (!ytHasMore || ytCards.isEmpty()) return
+        val f = FrameLayout(this)
+        val tv = lbl(if (ytLoading) "Đang tải thêm…" else "▼  Tải thêm video", if (ytOld()) 27 else 22, TXT, true, 1)
+        tv.gravity = Gravity.CENTER
+        f.addView(tv, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        f.setPadding(p(8), p(16), p(8), p(16))
+        focusable(f, box(PANEL, 18, 2, BORDER), box(FOCUS_CARD, 18, 4, CYAN))
+        f.setOnClickListener { ytMoreFn?.invoke() }
+        f.setOnFocusChangeListener { _, hasF -> if (hasF) ytMoreFn?.invoke() }
+        ytGrid.addView(f, lin(-1, -2, b = 14))
+        ytMoreView = f
+        if (ytMoreHadFocus) {
+            ytMoreHadFocus = false
+            ytCards.getOrNull(ytMoreFocusIdx)?.requestFocus()   // dang o nut "Tai them" -> nhay toi video moi dau tien
+        }
+    }
+
     private fun ytAppend(hits: List<SearchHit>) {
+        ytMoreView?.let { m ->
+            if (m.hasFocus()) { ytMoreHadFocus = true; ytMoreFocusIdx = ytCards.size }
+            (m.parent as? ViewGroup)?.removeView(m)
+            ytMoreView = null
+        }
         val cw = ytCardW()
         for (h in hits) {
             if (h.kind == "video" && Blocked.isBlocked(h)) continue
-            if (ytOld() && h.kind == "video" && ((h.durationSec in 1..70) || h.title.contains("#short", true))) continue   // Old: an Shorts
+            if (ytOld() && h.kind == "video" && !SearchService.isSubQuery(ytQuery) && ((h.durationSec in 1..70) || h.title.contains("#short", true))) continue   // Old: an Shorts (tru khi dang xem video cua kenh/playlist: hien du)
             if (!ytShown.add(h.videoId)) continue
             val row: LinearLayout = ytRow?.takeIf { ytRowN < ytCols } ?: LinearLayout(this).also {
                 it.orientation = LinearLayout.HORIZONTAL
@@ -8272,11 +8306,11 @@ class MainActivity : Activity(), IframeHost {
                 throw e
             } catch (e: Throwable) {
                 if (gen == ytGen) {
-                    ytHasMore = false
+                    ytHasMore = ytCards.isNotEmpty()   // con video thi giu nut "Tai them" de thu lai
                     ytStatus.text = "Lỗi mạng, bấm Trang chủ để thử lại"
                 }
             } finally {
-                if (gen == ytGen) ytLoading = false
+                if (gen == ytGen) { ytLoading = false; ytUpdateMore() }
             }
         }
     }
@@ -8296,7 +8330,7 @@ class MainActivity : Activity(), IframeHost {
             } catch (e: Throwable) {
                 if (gen == ytGen) ytStatus.text = "Lỗi mạng"
             } finally {
-                if (gen == ytGen) ytLoading = false
+                if (gen == ytGen) { ytLoading = false; ytUpdateMore() }
             }
         }
     }
@@ -8331,7 +8365,7 @@ class MainActivity : Activity(), IframeHost {
             } catch (e: Throwable) {
                 if (gen == ytGen) ytStatus.text = "Lỗi mạng"
             } finally {
-                if (gen == ytGen) ytLoading = false
+                if (gen == ytGen) { ytLoading = false; ytUpdateMore() }
             }
         }
     }
@@ -8371,8 +8405,10 @@ class MainActivity : Activity(), IframeHost {
                     ytStatus.text = "Lỗi: " + (e.message ?: "mạng").take(80)
                 }
             } finally {
-                if (gen == ytGen) ytLoading = false
+                if (gen == ytGen) { ytLoading = false; ytUpdateMore() }
             }
+            // Trang dau bi loc het (Old an Shorts, video bi chan...) ma YouTube con ket qua -> tai tiep ngay, khong doi bam
+            if (gen == ytGen && ytHasMore && ytCards.isEmpty()) ytMoreSearch(gen)
         }
     }
 
@@ -8386,22 +8422,39 @@ class MainActivity : Activity(), IframeHost {
     private fun ytMoreSearch(gen: Int) {
         if (ytLoading || !ytHasMore || gen != ytGen) return
         ytLoading = true
+        ytUpdateMore()
         val q = ytQuery
-        val page = ytPage + 1
         ytJob = scope.launch {
             try {
-                val r = withContext(Dispatchers.IO) { SearchService.search(q, page, false) }
-                if (gen != ytGen) return@launch
-                ytPage = page
+                // Tai tiep cho toi khi them duoc it nhat 1 the moi (trang bi loc het thi sang trang ke), hoac het ket qua that su.
                 val before = ytCards.size
-                ytAppend(r.first)
-                ytHasMore = r.second && ytCards.size > before
+                var fails = 0
+                while (gen == ytGen) {
+                    val pg = ytPage + 1
+                    val r = try {
+                        withContext(Dispatchers.IO) { SearchService.search(q, pg, false) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        // loi mang thoang qua: thu lai vai lan, van het thi GIU hasMore (cuon/di chuyen se thu lai), khong chot "het ket qua"
+                        if (++fails >= 3) return@launch
+                        delay(1500L * fails)
+                        continue
+                    }
+                    if (gen != ytGen) return@launch
+                    fails = 0
+                    ytPage = pg
+                    ytAppend(r.first)
+                    ytHasMore = r.second
+                    ytUpdateMore()
+                    if (!r.second || ytCards.size > before) break
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (gen == ytGen) ytHasMore = false
+                // giu ytHasMore de lan cuon sau tai lai
             } finally {
-                if (gen == ytGen) ytLoading = false
+                if (gen == ytGen) { ytLoading = false; ytUpdateMore() }
             }
         }
     }

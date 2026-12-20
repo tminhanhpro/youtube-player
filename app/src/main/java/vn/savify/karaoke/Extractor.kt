@@ -135,6 +135,18 @@ object YtScrape {
         }
     }
 
+    /** Thu lai toi 3 lan (loi mang thoang qua) truoc khi bao loi; trang chua lay duoc se duoc lay lai o lan sau. */
+    private fun <T> retry3(block: () -> T): T {
+        var last: Throwable? = null
+        for (i in 0 until 3) {
+            try { return block() } catch (e: Throwable) {
+                last = e
+                try { Thread.sleep(600L * (i + 1)) } catch (ie: InterruptedException) { throw e }
+            }
+        }
+        throw last!!
+    }
+
     private class FSess {
         val created = System.currentTimeMillis()
         val seen = HashSet<String>()
@@ -193,11 +205,14 @@ object YtScrape {
         return Pair(out, tok[0])
     }
 
-    /** Tim kiem phan trang khong gioi han (dung lai the continuation cua YouTube). Tra ve (ket qua trang do, con nua khong). */
+    /**
+     * Tim kiem phan trang KHONG gioi han (dung lai the continuation cua YouTube). Tra ve (ket qua trang do, con nua khong).
+     * Moi trang tra ve luon co it nhat 1 ket qua moi (trang rong sau khi loc/trung duoc gop voi trang ke tiep), nen giao dien khong dung som.
+     */
     fun searchPage(q: String, page: Int): Pair<List<SearchHit>, Boolean> {
         val s = synchronized(sessions) {
             var e = sessions[q]
-            if (e == null || System.currentTimeMillis() - e.created > 5 * 60_000) {
+            if (e == null || (page == 0 && System.currentTimeMillis() - e.created > 5 * 60_000)) {
                 e = FSess()
                 sessions[q] = e
             }
@@ -205,21 +220,26 @@ object YtScrape {
         }
         synchronized(s) {
             while (s.pages.size <= page && !s.done) {
-                val r: Pair<List<SearchHit>, String?>
-                if (!s.started) {
-                    val first: Pair<List<SearchHit>, String?>? = try {
-                        innertubePage(q, null, s.seen)
-                    } catch (e: Throwable) {
-                        null
+                val acc = ArrayList<SearchHit>()
+                var raw = 0
+                while (acc.isEmpty() && !s.done && raw++ < 40) {
+                    val r: Pair<List<SearchHit>, String?>
+                    if (!s.started) {
+                        val first: Pair<List<SearchHit>, String?>? = try {
+                            innertubePage(q, null, s.seen)
+                        } catch (e: Throwable) {
+                            null
+                        }
+                        r = if (first != null && first.first.isNotEmpty()) first else htmlSearch(q, s.seen)
+                        s.started = true
+                    } else {
+                        r = retry3 { innertubePage(q, s.next, s.seen) }
                     }
-                    s.started = true
-                    r = if (first != null && first.first.isNotEmpty()) first else htmlSearch(q, s.seen)
-                } else {
-                    r = innertubePage(q, s.next, s.seen)
+                    acc.addAll(r.first)
+                    s.next = r.second
+                    if (r.second == null) s.done = true
                 }
-                s.pages.add(r.first)
-                s.next = r.second
-                if (r.second == null) s.done = true
+                s.pages.add(acc)
             }
             val list = s.pages.getOrNull(page) ?: emptyList()
             return Pair(list, s.pages.size > page + 1 || !s.done)
@@ -390,6 +410,7 @@ object SearchService {
         var started = false
         var done = false
         var next: Page? = null
+        val seen = HashSet<String>()
         val pages = ArrayList<List<SearchHit>>()
     }
 
@@ -448,7 +469,7 @@ object SearchService {
         return svc.getSearchExtractor(handler)
     }
 
-    private fun toHit(it: InfoItem): SearchHit? {
+    private fun toHit(it: InfoItem, keepShort: Boolean = false): SearchHit? {
         if (it is PlaylistInfoItem) {
             val url = it.url ?: return null
             val id = Regex("[?&]list=([A-Za-z0-9_-]+)").find(url)?.groupValues?.get(1) ?: return null
@@ -461,7 +482,7 @@ object SearchService {
         if (it !is StreamInfoItem) return null
         if (it.streamType != StreamType.VIDEO_STREAM) return null
         val dur = it.duration.toInt()
-        if (dur in 0..60) return null // shorts / unknown
+        if (dur <= 0 || (!keepShort && dur <= 60)) return null // shorts (tru khi dang xem kenh/playlist: tab Video khong co Shorts) / chua biet
         val id = Util.parseVideoId(it.url ?: return null) ?: return null
         return SearchHit(id, it.name ?: "", it.uploaderName ?: "", dur)
     }
@@ -509,7 +530,7 @@ object SearchService {
                 if (h.kind == "playlist" && out.none { o -> o.videoId == h.videoId }) out.add(h)
             }
             val next = page.nextPage
-            if (next == null || ++n >= 30) break
+            if (next == null || ++n >= 1000) break
             page = ex.getPage(next)
         }
         return out
@@ -630,29 +651,50 @@ object SearchService {
         val low = q.lowercase()
         if (!isSubQuery(q) && karaoke && !low.contains("karaoke") && !low.contains("beat")) q += " karaoke"
         val key = q
-        // Tao extractor NGOAI khoa chung: voi "ch:"/"uc:" no goi mang (vai giay) - giu khoa se chan moi tim kiem/goi y khac
+        val keepShort = isSubQuery(q)
+        // Chi lam moi phien khi bat dau tim lai (trang 0). Dang cuon (trang > 0) thi giu phien: het han giua chung se phai tai lai tu dau va lech trang.
         val alive = synchronized(cache) {
-            cache[key]?.takeIf { System.currentTimeMillis() - it.created <= 5 * 60_000 }
+            cache[key]?.takeIf { page > 0 || System.currentTimeMillis() - it.created <= 5 * 60_000 }
         }
+        // Tao extractor NGOAI khoa chung: voi "ch:"/"uc:" no goi mang (vai giay) - giu khoa se chan moi tim kiem/goi y khac
         val s = alive ?: run {
             val fresh = Sess(newExtractor(q))
             synchronized(cache) {
                 val e = cache[key]
-                if (e != null && System.currentTimeMillis() - e.created <= 5 * 60_000) e else { cache[key] = fresh; fresh }
+                if (e != null && (page > 0 || System.currentTimeMillis() - e.created <= 5 * 60_000)) e else { cache[key] = fresh; fresh }
             }
         }
         synchronized(s) {
             while (s.pages.size <= page && !s.done) {
-                val p: ListExtractor.InfoItemsPage<out InfoItem> = if (!s.started) {
-                    s.ex.fetchPage()
-                    s.started = true
-                    s.ex.initialPage
-                } else {
-                    s.ex.getPage(s.next!!)
+                // Mot "trang" gui cho giao dien = 1 hay nhieu trang that cua YouTube cho den khi co it nhat 1 video moi
+                // (trang bi loc het / trung khong lam dung viec tai tiep).
+                val acc = ArrayList<SearchHit>()
+                var raw = 0
+                while (acc.isEmpty() && !s.done && raw++ < 40) {
+                    val p: ListExtractor.InfoItemsPage<out InfoItem> = if (!s.started) {
+                        s.ex.fetchPage()
+                        s.started = true
+                        s.ex.initialPage
+                    } else {
+                        val tok = s.next!!
+                        var got: ListExtractor.InfoItemsPage<out InfoItem>? = null
+                        var last: Throwable? = null
+                        for (i in 0 until 3) {
+                            try { got = s.ex.getPage(tok); break } catch (e: Throwable) {
+                                last = e
+                                try { Thread.sleep(600L * (i + 1)) } catch (ie: InterruptedException) { throw e }
+                            }
+                        }
+                        got ?: throw last!!
+                    }
+                    s.next = p.nextPage
+                    if (s.next == null) s.done = true
+                    for (it in p.items) {
+                        val h = toHit(it, keepShort) ?: continue
+                        if (s.seen.add(h.videoId)) acc.add(h)
+                    }
                 }
-                s.next = p.nextPage
-                if (s.next == null) s.done = true
-                s.pages.add(p.items.mapNotNull { toHit(it) })
+                s.pages.add(acc)
             }
             val list = s.pages.getOrNull(page) ?: emptyList()
             return Pair(list, s.pages.size > page + 1 || !s.done)

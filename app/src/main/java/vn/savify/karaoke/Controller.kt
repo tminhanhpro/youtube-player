@@ -144,7 +144,7 @@ class Controller(
             val list = if (page > 0 && o.query == q) {
                 o.results + hits.filter { h -> o.results.none { it.videoId == h.videoId } }
             } else hits
-            search.value = SearchState(o.version + 1, q, source, list.take(5000), hasMore, page, false, null)
+            search.value = SearchState(o.version + 1, q, source, list, hasMore, page, false, null)
         }
     }
 
@@ -1471,12 +1471,13 @@ class Controller(
         val sv = search.value
         val o = JSONObject().put("version", sv.version).put("source", sv.source).put("query", sv.query)
             .put("loading", sv.loading).put("page", sv.page).put("hasMore", sv.hasMore)
+            .put("total", sv.results.size)
             .put("title", SearchService.displayQuery(sv.query))
         if (sv.source == "tv" && !sv.loading) {
             val arr = JSONArray()
             val queued = HashSet<String>()
             queue.forEach { queued.add(it.videoId) }
-            sv.results.take(400).forEach { h ->
+            sv.results.take(1500).forEach { h ->
                 arr.put(
                     JSONObject().put("videoId", h.videoId).put("title", h.title).put("channel", h.channel)
                         .put("thumbnailUrl", if (h.thumb.isNotEmpty()) h.thumb else Util.thumb(h.videoId)).put("durationSec", h.durationSec)

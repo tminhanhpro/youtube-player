@@ -84,8 +84,8 @@ object YtScrape {
         return total
     }
 
-    private fun walk(o: Any?, out: ArrayList<SearchHit>, seen: HashSet<String>) {
-        if (out.size >= 30) return
+    /** Duyet JSON cua YouTube: gom video (khong gioi han so luong) va the "tai tiep" (continuation). */
+    private fun walk(o: Any?, out: ArrayList<SearchHit>, seen: HashSet<String>, tok: Array<String?>) {
         when (o) {
             is org.json.JSONObject -> {
                 val it = o.keys()
@@ -100,21 +100,47 @@ object YtScrape {
                             val ch = v.optJSONObject("ownerText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: ""
                             out.add(SearchHit(id, title, ch, dur))
                         }
-                    } else walk(v, out, seen)
+                    } else if (k == "continuationItemRenderer" && v is org.json.JSONObject) {
+                        val t = v.optJSONObject("continuationEndpoint")?.optJSONObject("continuationCommand")?.optString("token")
+                        if (!t.isNullOrEmpty() && tok[0] == null) tok[0] = t
+                    } else walk(v, out, seen, tok)
                 }
             }
-            is org.json.JSONArray -> for (i in 0 until o.length()) walk(o.opt(i), out, seen)
+            is org.json.JSONArray -> for (i in 0 until o.length()) walk(o.opt(i), out, seen, tok)
         }
     }
 
-    /** Tim bang API noi bo cua YouTube (InnerTube) - on dinh hon viec doc HTML. */
-    private fun innertube(q: String): List<SearchHit> {
+    private class FSess {
+        val created = System.currentTimeMillis()
+        val seen = HashSet<String>()
+        val pages = ArrayList<List<SearchHit>>()
+        var started = false
+        var done = false
+        var next: String? = null
+    }
+
+    private val sessions = object : LinkedHashMap<String, FSess>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FSess>?): Boolean = size > 20
+    }
+
+    private fun <T> retry3(block: () -> T): T {
+        var last: Throwable? = null
+        for (i in 0 until 3) {
+            try { return block() } catch (e: Throwable) {
+                last = e
+                try { Thread.sleep(600L * (i + 1)) } catch (ie: InterruptedException) { throw e }
+            }
+        }
+        throw last!!
+    }
+
+    /** InnerTube: trang dau (token = null, loc "video") hoac trang tiep theo (continuation). */
+    private fun innertubePage(q: String, token: String?, seen: HashSet<String>): Pair<List<SearchHit>, String?> {
         val ver = "2.20260105.01.00"
         val body = org.json.JSONObject()
             .put("context", org.json.JSONObject().put("client", org.json.JSONObject()
                 .put("clientName", "WEB").put("clientVersion", ver).put("hl", "vi").put("gl", "VN")))
-            .put("query", q)
-            .put("params", "EgIQAQ==")
+        if (token == null) body.put("query", q).put("params", "EgIQAQ==") else body.put("continuation", token)
         val rq = OkRequest.Builder().url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
@@ -127,13 +153,14 @@ object YtScrape {
             if (!r.isSuccessful) throw java.io.IOException("HTTP " + r.code)
             val root = org.json.JSONObject(r.body?.string() ?: throw java.io.IOException("empty body"))
             val out = ArrayList<SearchHit>()
-            walk(root, out, HashSet())
-            return out
+            val tok = arrayOfNulls<String>(1)
+            walk(root, out, seen, tok)
+            return Pair(out, tok[0])
         }
     }
 
-    /** Doc trang ket qua HTML (phuong an cuoi cung). */
-    private fun htmlSearch(q: String): List<SearchHit> {
+    /** Doc trang ket qua HTML (phuong an cuoi cung, chi co trang dau). */
+    private fun htmlSearch(q: String, seen: HashSet<String>): Pair<List<SearchHit>, String?> {
         val url = "https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(q, "UTF-8") +
             "&sp=EgIQAQ%3D%3D&hl=vi&gl=VN"
         val html = get(url)
@@ -148,21 +175,43 @@ object YtScrape {
         val end = html.indexOf(";</script>", start).takeIf { it > 0 } ?: throw java.io.IOException("bad page")
         val root = org.json.JSONObject(html.substring(start, end))
         val out = ArrayList<SearchHit>()
-        walk(root, out, HashSet())
-        return out
+        val tok = arrayOfNulls<String>(1)
+        walk(root, out, seen, tok)
+        return Pair(out, tok[0])
     }
 
-    fun search(q: String): List<SearchHit> {
-        val c = cache[q]
-        if (c != null && System.currentTimeMillis() - c.first < 5 * 60_000) return c.second
-        var out: List<SearchHit> = emptyList()
-        try {
-            out = innertube(q)
-        } catch (e: Throwable) {
+    /** Tim kiem phan trang KHONG gioi han; moi trang luon co it nhat 1 video moi (tru khi het). Tra ve (ket qua trang do, con nua khong). */
+    fun searchPage(q: String, page: Int): Pair<List<SearchHit>, Boolean> {
+        val s = synchronized(sessions) {
+            var e = sessions[q]
+            if (e == null || (page == 0 && System.currentTimeMillis() - e.created > 5 * 60_000)) {
+                e = FSess()
+                sessions[q] = e
+            }
+            e
         }
-        if (out.isEmpty()) out = htmlSearch(q)
-        cache[q] = Pair(System.currentTimeMillis(), out)
-        return out
+        synchronized(s) {
+            while (s.pages.size <= page && !s.done) {
+                val acc = ArrayList<SearchHit>()
+                var raw = 0
+                while (acc.isEmpty() && !s.done && raw++ < 40) {
+                    val r: Pair<List<SearchHit>, String?>
+                    if (!s.started) {
+                        val first: Pair<List<SearchHit>, String?>? = try { innertubePage(q, null, s.seen) } catch (e: Throwable) { null }
+                        r = if (first != null && first.first.isNotEmpty()) first else htmlSearch(q, s.seen)
+                        s.started = true
+                    } else {
+                        r = retry3 { innertubePage(q, s.next, s.seen) }
+                    }
+                    acc.addAll(r.first)
+                    s.next = r.second
+                    if (r.second == null) s.done = true
+                }
+                s.pages.add(acc)
+            }
+            val list = s.pages.getOrNull(page) ?: emptyList()
+            return Pair(list, s.pages.size > page + 1 || !s.done)
+        }
     }
 
     /** Tieu de + kenh qua oEmbed (nhe, on dinh). */
@@ -290,6 +339,7 @@ object SearchService {
         var started = false
         var done = false
         var next: Page? = null
+        val seen = HashSet<String>()
         val pages = ArrayList<List<SearchHit>>()
     }
 
@@ -322,10 +372,7 @@ object SearchService {
             var q = query.trim()
             val low = q.lowercase()
             if (karaoke && !low.contains("karaoke") && !low.contains("beat")) q += " karaoke"
-            val all = YtScrape.search(q)
-            val from = page * 10
-            val list = if (from < all.size) all.subList(from, minOf(all.size, from + 10)) else emptyList()
-            Pair(list, from + 10 < all.size)
+            YtScrape.searchPage(q, page)
         }
     }
 
@@ -336,7 +383,7 @@ object SearchService {
         val key = q
         val s = synchronized(cache) {
             var e = cache[key]
-            if (e == null || System.currentTimeMillis() - e.created > 5 * 60_000) {
+            if (e == null || (page == 0 && System.currentTimeMillis() - e.created > 5 * 60_000)) {
                 e = Sess(newExtractor(q))
                 cache[key] = e
             }
@@ -344,16 +391,33 @@ object SearchService {
         }
         synchronized(s) {
             while (s.pages.size <= page && !s.done) {
-                val p: ListExtractor.InfoItemsPage<InfoItem> = if (!s.started) {
-                    s.ex.fetchPage()
-                    s.started = true
-                    s.ex.initialPage
-                } else {
-                    s.ex.getPage(s.next!!)
+                val acc = ArrayList<SearchHit>()
+                var raw = 0
+                while (acc.isEmpty() && !s.done && raw++ < 40) {
+                    val p: ListExtractor.InfoItemsPage<InfoItem> = if (!s.started) {
+                        s.ex.fetchPage()
+                        s.started = true
+                        s.ex.initialPage
+                    } else {
+                        val tok = s.next!!
+                        var got: ListExtractor.InfoItemsPage<InfoItem>? = null
+                        var last: Throwable? = null
+                        for (i in 0 until 3) {
+                            try { got = s.ex.getPage(tok); break } catch (e: Throwable) {
+                                last = e
+                                try { Thread.sleep(600L * (i + 1)) } catch (ie: InterruptedException) { throw e }
+                            }
+                        }
+                        got ?: throw last!!
+                    }
+                    s.next = p.nextPage
+                    if (s.next == null) s.done = true
+                    for (it in p.items) {
+                        val h = toHit(it) ?: continue
+                        if (s.seen.add(h.videoId)) acc.add(h)
+                    }
                 }
-                s.next = p.nextPage
-                if (s.next == null) s.done = true
-                s.pages.add(p.items.mapNotNull { toHit(it) })
+                s.pages.add(acc)
             }
             val list = s.pages.getOrNull(page) ?: emptyList()
             return Pair(list, s.pages.size > page + 1 || !s.done)

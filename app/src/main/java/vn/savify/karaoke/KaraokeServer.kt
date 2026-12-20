@@ -521,22 +521,51 @@ class KaraokeServer(
         java.text.Normalizer.normalize(x.lowercase(), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").replace('\u0111', 'd')
 
-    /** Tim theo kenh: lay toi da ~5 trang ket qua roi chi giu video cua kenh co ten khop. */
+    private class ChSess {
+        val created = System.currentTimeMillis()
+        var srcPage = 0
+        var done = false
+        val seen = HashSet<String>()
+        val pages = ArrayList<List<SearchHit>>()
+    }
+
+    private val chSessions = object : LinkedHashMap<String, ChSess>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ChSess>?): Boolean = size > 10
+    }
+
+    /**
+     * Tim theo kenh: duyet lan luot cac trang ket qua tim kiem, chi giu video cua kenh co ten khop. Phan trang khong gioi han:
+     * moi trang gui ve co it nhat 1 video (tiep tuc doc trang nguon den khi co) cho toi khi het ket qua.
+     */
     private fun searchByChannel(q: String, chan: String, page: Int, karaoke: Boolean): Pair<List<SearchHit>, Boolean> {
-        if (page > 0) return Pair(emptyList(), false)
         val tokens = norm(chan).split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val out = ArrayList<SearchHit>()
-        var p = 0
-        while (p < 5) {
-            val r = SearchService.search(q, p, karaoke)
-            for (h in r.first) {
-                val c = norm(h.channel)
-                if (tokens.all { c.contains(it) } && out.none { it.videoId == h.videoId }) out.add(h)
+        val key = q + "\u0000" + chan + "\u0000" + karaoke
+        val s = synchronized(chSessions) {
+            var e = chSessions[key]
+            if (e == null || (page == 0 && System.currentTimeMillis() - e.created > 5 * 60_000)) {
+                e = ChSess()
+                chSessions[key] = e
             }
-            if (!r.second || out.size >= 20) break
-            p++
+            e
         }
-        return Pair(out, false)
+        synchronized(s) {
+            while (s.pages.size <= page && !s.done) {
+                val acc = ArrayList<SearchHit>()
+                var raw = 0
+                while (acc.isEmpty() && !s.done && raw++ < 40) {
+                    val r = SearchService.search(q, s.srcPage, karaoke)
+                    s.srcPage++
+                    for (h in r.first) {
+                        val c = norm(h.channel)
+                        if (tokens.all { c.contains(it) } && s.seen.add(h.videoId)) acc.add(h)
+                    }
+                    if (!r.second) s.done = true
+                }
+                s.pages.add(acc)
+            }
+            val list = s.pages.getOrNull(page) ?: emptyList()
+            return Pair(list, s.pages.size > page + 1 || !s.done)
+        }
     }
 
     /**
