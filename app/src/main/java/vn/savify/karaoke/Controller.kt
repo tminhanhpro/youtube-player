@@ -18,6 +18,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.CancellationException
@@ -43,6 +45,8 @@ import java.util.concurrent.TimeUnit
 /** Implemented by the Activity (WebView + YouTube IFrame player, "Backend B"). */
 interface IframeHost {
     fun load(videoId: String, key: String, startSec: Int)
+    /** Mo trang xem YouTube day du (khong nhung): dung cho video bi chu kenh chan nhung. */
+    fun loadWatch(videoId: String, key: String, startSec: Int)
     fun pause()
     fun resume()
     fun seek(ms: Long)
@@ -217,6 +221,18 @@ class Controller(
     private var userPaused = false
     private var autoPaused = false
     private var forceIframeItem: String? = null
+    private var watchItem: String? = null
+    private var curStage = 0
+
+    /** Het link truc tiep -> IFrame -> trang xem YouTube. Tra ve false neu khong con cach nao. */
+    private fun nextFallback(item: QueueItem, pos: Long): Boolean {
+        if (settings.backend == "EXOPLAYER" || watchItem == item.itemId) return false
+        if (Util.parseVideoId(item.videoId) != item.videoId) return false
+        if (settings.backend == "AUTO" && forceIframeItem != item.itemId) forceIframeItem = item.itemId
+        else watchItem = item.itemId
+        playItem(item, pos)
+        return true
+    }
     private var fallbackHint = false
     private var netWait = false
     private var lastFailInfo: Throwable? = null
@@ -298,6 +314,8 @@ class Controller(
             logDone = true
             if (Util.parseVideoId(item.videoId) == item.videoId) {
                 PlayLog.record(item.videoId, item.title, item.channel, item.durationSec)
+                val vid = item.videoId
+                scope.launch(Dispatchers.IO) { YtAccountApi.markWatched(vid) }
             }
         }
         if (!listenDone && listenSecs >= 20) {
@@ -310,6 +328,8 @@ class Controller(
     }
 
     init {
+        TvFallback.init(app)
+        GoogleAccount.init(app)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (usingIframe) return
@@ -376,6 +396,13 @@ class Controller(
         PlayHistory.init(app)
         PlayLog.init(app)
         restore()
+        // 8 giay sau khi mo app: do lich su YouTube (neu da dang nhap va "Luu lich su" dang bat)
+        scope.launch {
+            delay(8_000)
+            withContext(Dispatchers.IO) {
+                try { YtAccountApi.importHistory() } catch (e: Exception) { CrashLog.soft("GG-HISTORY", e) }
+            }
+        }
         try {
             val f = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
             if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(volReceiver, f, Context.RECEIVER_EXPORTED)
@@ -833,7 +860,7 @@ class Controller(
         h?.setSubs(settings.subsOff)
         val cur = current
         if (h != null && usingIframe && cur != null && state == PState.RESOLVING) {
-            h.load(cur.videoId, cur.itemId, 0)
+            if (watchItem == cur.itemId) h.loadWatch(cur.videoId, cur.itemId, 0) else h.load(cur.videoId, cur.itemId, 0)
             h.setVolume(if (useSoft()) volume else 100)
         }
     }
@@ -1030,7 +1057,7 @@ class Controller(
 
         val useIframe = settings.backend == "IFRAME" ||
             (settings.backend == "AUTO" && forceIframeItem == item.itemId)
-        if (useIframe) {
+        if (useIframe || watchItem == item.itemId) {
             playIframe(item, startPos)
             return
         }
@@ -1040,6 +1067,7 @@ class Controller(
             try {
                 val r = resolve(item)
                 sources = r.sources
+                curStage = r.stage
                 srcIdx = 0
                 if (item.title.startsWith("YouTube · ") && r.title.isNotEmpty()) {
                     item.title = r.title
@@ -1049,12 +1077,12 @@ class Controller(
                 startExo(item, startPos)
             } catch (e: UnavailableException) {
                 lastFailInfo = e
-                failCurrent(item, "UNAVAILABLE")
+                if (!isOnline() || !nextFallback(item, startPos)) failCurrent(item, "UNAVAILABLE")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastFailInfo = e
-                if (!isOnline()) waitNetwork(item, startPos) else failCurrent(item, "PLAYBACK_FAILED")
+                if (!isOnline()) waitNetwork(item, startPos) else if (!nextFallback(item, startPos)) failCurrent(item, "PLAYBACK_FAILED")
             }
         }
     }
@@ -1068,7 +1096,7 @@ class Controller(
         var attempt = 0
         while (true) {
             try {
-                val r = withTimeoutOrNull(15_000) {
+                val r = withTimeoutOrNull(45_000) {
                     withContext(Dispatchers.IO) { Resolver.resolve(item.videoId, settings.maxHeight) }
                 }
                 if (r != null) return r
@@ -1095,7 +1123,7 @@ class Controller(
         }
         val dsfFor: (String) -> DataSource.Factory = { ua ->
             DefaultHttpDataSource.Factory()
-                .setUserAgent(ua)
+                .setUserAgent(s.ua ?: ua)
                 .setConnectTimeoutMs(10_000)
                 .setReadTimeoutMs(10_000)
                 .setAllowCrossProtocolRedirects(true)
@@ -1104,7 +1132,9 @@ class Controller(
         // Bai da tai ve (file://...) doc thang tu bo nho may, khong qua mang
         val pf = if (s.video.startsWith("file:") || s.video.startsWith("content:")) ProgressiveMediaSource.Factory(DefaultDataSource.Factory(app))
         else ProgressiveMediaSource.Factory(YtChunkedDataSource.wrap(dsfFor))
-        val src = if (s.audio != null) {
+        val src = if (TvFallback.isHls(s.video)) {
+            HlsMediaSource.Factory(dsfFor(TvFallback.UA)).createMediaSource(MediaItem.fromUri(s.video))
+        } else if (s.audio != null) {
             MergingMediaSource(
                 pf.createMediaSource(MediaItem.fromUri(s.video)),
                 pf.createMediaSource(MediaItem.fromUri(s.audio))
@@ -1195,12 +1225,27 @@ class Controller(
             waitNetwork(item, pos)
             return
         }
-        if (srcIdx + 1 < sources.size) {
-            srcIdx++
-            startExo(item, if (pos > 5000) pos else 0L)
-            return
+        val isYt = Util.parseVideoId(item.videoId) == item.videoId
+        val resumeAt = if (pos > 5000) pos else 0L
+        // 403 ngay luc dau = link cua client nay bi chan, khong can thu nguon khac cung client
+        val forbidden = (e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode == 403
+        if (!forbidden || pos > 60_000) {
+            if (srcIdx + 1 < sources.size) {
+                srcIdx++
+                startExo(item, resumeAt)
+                return
+            }
+            if (pos > 5000 && tryResume(item, pos)) return
         }
-        if (pos > 5000 && tryResume(item, pos)) return
+        if (isYt && sources.getOrNull(srcIdx)?.video?.startsWith("http") == true) {
+            if (curStage + 1 < TvFallback.STAGES) {
+                TvFallback.skipTo(item.videoId, curStage + 1)
+                Resolver.invalidate(item.videoId)
+                playItem(item, resumeAt)
+                return
+            }
+            if (nextFallback(item, resumeAt)) return
+        }
         if (!reresolved) {
             reresolved = true
             Resolver.invalidate(item.videoId)
@@ -1315,15 +1360,17 @@ class Controller(
         state = PState.RESOLVING
         publish()
         val h = iframeHost
+        val watch = watchItem == item.itemId
         if (h != null) {
-            h.load(item.videoId, item.itemId, (startPos / 1000).toInt())
+            if (watch) h.loadWatch(item.videoId, item.itemId, (startPos / 1000).toInt())
+            else h.load(item.videoId, item.itemId, (startPos / 1000).toInt())
             h.setVolume(if (useSoft()) volume else 100)
         }
         // if no host yet, attachIframeHost() will issue the load
         retryJob?.cancel()
         retryJob = scope.launch {
-            delay(25_000) // never started -> treat as failure
-            if (current?.itemId == item.itemId && state == PState.RESOLVING && usingIframe) {
+            delay(if (watch) 60_000L else 25_000L) // never started -> treat as failure (trang xem co the co quang cao)
+            if (current?.itemId == item.itemId && state == PState.RESOLVING && usingIframe && !nextFallback(item, startPos)) {
                 failCurrent(item, "PLAYBACK_FAILED")
             }
         }
@@ -1352,7 +1399,7 @@ class Controller(
                 "ended" -> trackEnded()
                 "error" -> {
                     // 2 invalid id, 5 html5 error, 100 not found, 101/150 embedding disabled
-                    failCurrent(item, "UNAVAILABLE")
+                    if (!nextFallback(item, iframePos.takeIf { state != PState.RESOLVING } ?: 0L)) failCurrent(item, "UNAVAILABLE")
                 }
                 "pos" -> {
                     iframePos = a

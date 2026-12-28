@@ -177,6 +177,7 @@ class YtChunkedDataSource(
         fun uaFor(url: String): String = when (CLIENT_RE.find(url)?.groupValues?.get(1)?.uppercase()) {
             "ANDROID", "ANDROID_VR" -> UA_ANDROID
             "IOS" -> UA_IOS
+            "TVHTML5", "TVHTML5_SIMPLY" -> TvFallback.UA
             "WEB", "MWEB" -> UA_WEB
             else -> UA_WEB
         }

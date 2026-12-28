@@ -115,7 +115,7 @@ object Downloads {
             while (!finished) {
                 val end = pos + CHUNK - 1
                 val u = base + (if (base.contains("?")) "&" else "?") + "range=$pos-$end"
-                val req = Request.Builder().url(u).header("User-Agent", Util.UA).build()
+                val req = Request.Builder().url(u).header("User-Agent", if (url.contains("c=TVHTML5") || url.contains("c=IOS")) YtChunkedDataSource.uaFor(url) else Util.UA).build()
                 http.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
                     val ins = (resp.body ?: throw Exception("Rỗng")).byteStream()
@@ -202,7 +202,7 @@ object Downloads {
         val temps = ArrayList<File>()
         try {
             val r = Resolver.resolve(videoId, maxH)
-            val muxed = r.sources.firstOrNull { it.audio == null }
+            val muxed = r.sources.firstOrNull { it.audio == null && !TvFallback.isHls(it.video) }
             val split = r.sources.firstOrNull { it.audio != null }   // hinh rieng + tieng rieng (do phan giai cao)
             if (!audioOnly && split != null) {
                 // Chat luong cao: tai hinh va tieng rieng roi ghep

@@ -280,14 +280,15 @@ object Np {
 class UnavailableException(msg: String) : Exception(msg)
 
 /** One way to play a video: a single progressive URL, or video-only + audio-only to merge. */
-data class Src(val video: String, val audio: String?)
+data class Src(val video: String, val audio: String?, val ua: String? = null)
 
 data class Resolved(
     val sources: List<Src>,
     val expiresAt: Long,
     val title: String,
     val channel: String,
-    val durationSec: Int
+    val durationSec: Int,
+    val stage: Int = 0
 )
 
 object Resolver {
@@ -323,6 +324,12 @@ object Resolver {
         while (inflight.contains(id) && w < maxMs) { Thread.sleep(40); w += 40 }
     }
 
+    /** Doi tai khoan: bo het link da nho. */
+    fun clearAll() {
+        cache.clear()
+        TvFallback.reset()
+    }
+
     fun invalidate(id: String) {
         cache.keys.removeAll { it.startsWith("$id|") }
     }
@@ -343,6 +350,27 @@ object Resolver {
         Downloads.localUri(videoId)?.let { u ->
             return Resolved(listOf(Src(u, null)), Long.MAX_VALUE, Downloads.metaTitle(videoId), "", 0)
         }
+        // Thu lan luot: NewPipe, roi tung client. Buoc da phat loi (403...) thi bo qua.
+        var first: Exception? = null
+        val deadline = System.currentTimeMillis() + 35_000
+        for (stage in TvFallback.firstStage(videoId) until TvFallback.STAGES) {
+            try {
+                val r = if (stage == 0) resolveNewPipe(videoId, maxH) else TvFallback.resolve(videoId, maxH, stage)
+                cache["$videoId|$maxH"] = r
+                return r
+            } catch (e: Exception) {
+                if (first == null) first = e
+                CrashLog.soft("PLAY-STAGE-$stage", e)
+                if (e is java.net.UnknownHostException || System.currentTimeMillis() > deadline) break
+            }
+        }
+        // Da thu het cac buoc (khong phai dut mang / qua gio): bao "khong co link" de chuyen ngay sang IFrame / trang xem
+        val err = first
+        if (err != null && (err is java.net.UnknownHostException || System.currentTimeMillis() > deadline)) throw err
+        throw UnavailableException(err?.message ?: "No playable stream")
+    }
+
+    private fun resolveNewPipe(videoId: String, maxH: Int): Resolved {
         val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
         val prog = DeliveryMethod.PROGRESSIVE_HTTP
 
@@ -378,7 +406,6 @@ object Resolver {
         val exp = expireRe.find(out[0].video)?.groupValues?.get(1)?.toLongOrNull()?.times(1000)
             ?: (System.currentTimeMillis() + 5 * 60_000)
         val r = Resolved(out, exp, info.name ?: "", info.uploaderName ?: "", info.duration.toInt())
-        cache["$videoId|$maxH"] = r
         return r
     }
 

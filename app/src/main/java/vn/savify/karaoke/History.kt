@@ -195,6 +195,23 @@ object PlayHistory {
 
     fun all(): List<HistEntry> = synchronized(lock) { ArrayList(map.values) }
 
+    /** Them bai tu lich su YouTube (moi xem truoc): bai da co giu nguyen, bai moi xep sau bai nghe trong app. */
+    fun addOlder(hits: List<SearchHit>): Int {
+        var n = 0
+        synchronized(lock) {
+            var t = map.values.filter { it.last > 0 }.minOfOrNull { it.last } ?: System.currentTimeMillis()
+            for (h in hits) {
+                if (map.containsKey(h.videoId) || map.size >= MAX) continue
+                t -= 1000
+                map[h.videoId] = HistEntry(h.videoId, h.title, h.channel, h.durationSec, 0, 1, t)
+                n++
+            }
+            if (n > 0) saveLocked()
+        }
+        if (n > 0) CloudSync.touch()
+        return n
+    }
+
     /** Nhap lich su tu Takeout: dat lai so lan "imp" (nhap lai cung 1 file khong bi nhan doi). */
     fun importEntries(list: List<HistEntry>): Int {
         synchronized(lock) {
@@ -783,6 +800,24 @@ object PlayLog {
     }
 
     fun size(): Int = synchronized(lock) { list.size }
+
+    /** Them toi da [max] bai tu lich su YouTube vao cuoi "Da phat"; bai da co giu nguyen. */
+    fun addOlder(hits: List<SearchHit>, max: Int) {
+        var n = 0
+        synchronized(lock) {
+            val have = list.mapTo(HashSet()) { it.videoId }
+            var t = list.lastOrNull()?.last ?: System.currentTimeMillis()
+            for (h in hits) {
+                if (n >= max || list.size >= MAX) break
+                if (!have.add(h.videoId)) continue
+                t -= 1000
+                list.add(LogEntry(h.videoId, h.title, h.channel, h.durationSec, 1, t))
+                n++
+            }
+            if (n > 0) saveLocked()
+        }
+        if (n > 0) CloudSync.touch()
+    }
 
     /** Tat ca bai da phat, bai vua nghe truoc. */
     fun all(): List<LogEntry> = synchronized(lock) { ArrayList(list) }

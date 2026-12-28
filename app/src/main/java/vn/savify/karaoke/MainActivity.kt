@@ -488,6 +488,7 @@ class MainActivity : Activity(), IframeHost {
         scope.cancel()
         try {
             web?.destroy()
+            watch?.destroy()
         } catch (e: Exception) {
         }
         super.onDestroy()
@@ -2057,7 +2058,8 @@ class MainActivity : Activity(), IframeHost {
         val showIframe = u.iframe && u.state != PState.IDLE
         val showBlank = !showIframe && !playing &&
             (u.state == PState.IDLE || u.state == PState.ERROR || (u.state == PState.RESOLVING && !inSession))
-        web?.visibility = if (showIframe) View.VISIBLE else View.GONE
+        web?.visibility = if (showIframe && watch?.active != true) View.VISIBLE else View.GONE
+        watch?.show(showIframe)
         // Nen cho SPlayer: hien bat cu luc nao chua phat hoac dang chuyen bai (thay man hinh den)
         val showWall = !showIframe && !playing
         surface.visibility = if (showIframe || showWall) View.INVISIBLE else View.VISIBLE
@@ -5625,6 +5627,179 @@ class MainActivity : Activity(), IframeHost {
         rescanLocal()
     }
 
+    // ------------------------------------------------------------------ dang nhap Google (spec muc 3, 5)
+
+    private val AccountDialog by lazy { AccountSheets() }
+
+    private inner class AccountSheets {
+        private var dlg: AlertDialog? = null
+        private var job: kotlinx.coroutines.Job? = null
+
+        fun open() {
+            if (GoogleAccount.accounts().isEmpty()) login() else list()
+        }
+
+        /** Thay hop thoai dang mo. [backToList]: BACK quay ve danh sach tai khoan. */
+        private fun sheet(title: String, backToList: Boolean, fill: (LinearLayout) -> Unit) {
+            job?.cancel()
+            dlg?.dismiss()
+            if (isFinishing || isDestroyed) return
+            val body = LinearLayout(this@MainActivity)
+            body.orientation = LinearLayout.VERTICAL
+            body.addView(lbl(title, 28, TXT, true), lin(-1, -2, b = 12))
+            fill(body)
+            val scroll = android.widget.ScrollView(this@MainActivity)
+            scroll.addView(body)
+            val d = showSheet(scroll, 620)
+            d.setOnCancelListener {
+                job?.cancel()
+                if (backToList && GoogleAccount.accounts().isNotEmpty()) list()
+            }
+            dlg = d
+        }
+
+        private fun row(body: LinearLayout, text: String, red: Boolean = false, act: () -> Unit): View {
+            val b = sheetBtn(text, red, act)
+            body.addView(b, lin(-1, p(56), t = 10))
+            return b
+        }
+
+        private fun list() {
+            sheet("Tài khoản Google", false) { body ->
+                val cur = GoogleAccount.current()?.uid
+                var first: View? = null
+                for (a in GoogleAccount.accounts()) {
+                    val mark = if (a.uid == cur) "✔ " else ""
+                    val dead = if (a.dead) " (cần đăng nhập lại)" else ""
+                    val v = row(body, mark + a.name + dead) {
+                        if (a.dead) login() else {
+                            GoogleAccount.select(a.uid)
+                            Resolver.clearAll()
+                            dlg?.dismiss()
+                            toast("Đang dùng: ${a.name}")
+                            importHistory()
+                        }
+                    }
+                    if (first == null) first = v
+                }
+                row(body, "Lịch sử YouTube") { history() }
+                row(body, "＋ Thêm tài khoản") { login() }
+                row(body, "Đăng xuất tài khoản đang dùng", true) {
+                    dlg?.dismiss()
+                    scope.launch {
+                        withContext(Dispatchers.IO) { GoogleAccount.logout() }
+                        Resolver.clearAll()
+                        toast("Đã đăng xuất")
+                    }
+                }
+                first?.post { first?.requestFocus() }
+            }
+        }
+
+        private fun importHistory() {
+            scope.launch {
+                val n = withContext(Dispatchers.IO) {
+                    try { YtAccountApi.importHistory() } catch (e: Exception) { CrashLog.soft("GG-HISTORY", e); -1 }
+                }
+                if (n > 0) toast("Đã thêm $n video từ lịch sử YouTube")
+                else if (n < 0) toast("Chưa tải được lịch sử YouTube")
+            }
+        }
+
+        private fun failed(message: String) {
+            sheet("Đăng nhập Google", true) { body ->
+                body.addView(lbl(message, 22, TXT), lin(-1, -2))
+                val v = row(body, "Thử lại") { login() }
+                v.post { v.requestFocus() }
+            }
+        }
+
+        private fun login() {
+            var status: TextView? = null
+            var qrBox: LinearLayout? = null
+            sheet("Đăng nhập Google", true) { body ->
+                val holder = LinearLayout(this@MainActivity)
+                holder.orientation = LinearLayout.VERTICAL
+                holder.gravity = Gravity.CENTER_HORIZONTAL
+                body.addView(holder, lin(-1, -2))
+                qrBox = holder
+                val s = lbl("Đang lấy mã...", 20, MUTED)
+                body.addView(s, lin(-1, -2, t = 10))
+                status = s
+                val v = row(body, "Huỷ") { dlg?.cancel() }
+                v.post { v.requestFocus() }
+            }
+            job = scope.launch {
+                val code = try {
+                    withContext(Dispatchers.IO) { GoogleAccount.requestCode() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed("Không lấy được mã: ${e.message}")
+                    return@launch
+                }
+                val holder = qrBox ?: return@launch
+                holder.addView(android.widget.ImageView(this@MainActivity).apply { setImageBitmap(makeQr(code.url, p(240))) },
+                    lin(p(240), p(240)))
+                holder.addView(lbl("Trên điện thoại, mở ${code.url} và nhập mã:", 20, TXT), lin(-2, -2, t = 10))
+                holder.addView(lbl(code.userCode, 40, CYAN, true), lin(-2, -2, t = 6))
+                status?.text = "Đang chờ bạn xác nhận... Chỉ nên dùng tài khoản phụ."
+                var wait = code.intervalSec
+                val deadline = android.os.SystemClock.elapsedRealtime() + code.expiresSec * 1000
+                while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                    kotlinx.coroutines.delay(wait * 1000)
+                    val r = try {
+                        withContext(Dispatchers.IO) { GoogleAccount.poll(code) }
+                    } catch (e: java.io.IOException) {
+                        continue   // mat mang: hoi tiep
+                    }
+                    when (r) {
+                        is GoogleAccount.Poll.Pending -> {}
+                        is GoogleAccount.Poll.SlowDown -> wait += 5
+                        is GoogleAccount.Poll.Failed -> { failed("Đăng nhập không thành công: ${r.error}"); return@launch }
+                        is GoogleAccount.Poll.Done -> {
+                            Resolver.clearAll()
+                            dlg?.dismiss()
+                            toast("Đã đăng nhập: ${r.account.name}")
+                            importHistory()
+                            return@launch
+                        }
+                    }
+                }
+                failed("Mã đã hết hạn.")
+            }
+        }
+
+        private fun history() {
+            sheet("Lịch sử YouTube", true) { body ->
+                val st = lbl("Đang tải...", 20, MUTED)
+                body.addView(st, lin(-1, -2))
+                job = scope.launch {
+                    val hits = withContext(Dispatchers.IO) {
+                        try {
+                            val t = GoogleAccount.token()
+                            if (t.isEmpty()) null else YtAccountApi.history(t)
+                        } catch (e: Exception) {
+                            CrashLog.soft("GG-HISTORY", e)
+                            null
+                        }
+                    }
+                    st.text = if (hits == null) "Không tải được. Kiểm tra mạng hoặc đăng nhập lại."
+                    else if (hits.isEmpty()) "Lịch sử trống." else "${minOf(hits.size, 150)}/${hits.size} video"
+                    var first: View? = null
+                    for (h in hits.orEmpty().take(150)) {
+                        val v = row(body, if (h.title.length > 45) h.title.take(45) + "…" else h.title) {
+                            playNowItem(h.videoId, h.title, h.channel, h.durationSec)
+                            dlg?.dismiss()
+                        }
+                        if (first == null) first = v
+                    }
+                    first?.requestFocus()
+                }
+            }
+        }
+    }
+
     private fun showSettings(sel: Int = 0) {
         val c = core ?: return
         val s = c.settings
@@ -5656,6 +5831,13 @@ class MainActivity : Activity(), IframeHost {
                 CloudSync.startLoop()                      // ap dung ngay chu ky moi
             },
             SRow("Phụ đề (CC)", { if (s.subsOff) "TẮT" else "BẬT" }) { s.subsOff = !s.subsOff; c.controller.applySubsChange() },
+            SRow("Đăng nhập Google", { GoogleAccount.current()?.name ?: "Chưa đăng nhập" }) {
+                dlg?.dismiss()
+                AccountDialog.open()
+            },
+            SRow("Lưu lịch sử YouTube", { onOff(GoogleAccount.historyEnabled) }) {
+                GoogleAccount.historyEnabled = !GoogleAccount.historyEnabled
+            },
             SRow("Kiểm tra cập nhật", { "v${Updater.currentName(this)}" }) { checkUpdate(true) },
             SRow("Hiển thị 2 cột", { onOff(two) }, true) { s.settingsTwoCols = !two }
         )
@@ -8973,6 +9155,7 @@ class MainActivity : Activity(), IframeHost {
 
     override fun load(videoId: String, key: String, startSec: Int) {
         if (!Util.ID_RE.matches(videoId)) return
+        watch?.stop()
         val w = ensureWeb()
         if (w == null) {
             core?.controller?.iframeEvent("error", key, 0, 0)
@@ -8982,16 +9165,30 @@ class MainActivity : Activity(), IframeHost {
         js("kLoad('$videoId','${key.filter { it.isLetterOrDigit() || it == '-' }}',$startSec)")
     }
 
-    override fun pause() = js("kPause()")
-    override fun resume() = js("kPlay()")
-    override fun seek(ms: Long) = js("kSeek(${ms / 1000})")
-    override fun setVolume(v: Int) = js("kVol($v)")
+    private var watch: WatchPlayer? = null
+
+    override fun loadWatch(videoId: String, key: String, startSec: Int) {
+        if (!Util.ID_RE.matches(videoId)) return
+        if (pageReady) web?.evaluateJavascript("kStop()", null)
+        pendingJs = null
+        web?.visibility = View.GONE
+        val p = watch ?: WatchPlayer(this, videoBox, Bridge()).also { watch = it }
+        if (!p.load(videoId, key.filter { it.isLetterOrDigit() || it == '-' }, startSec)) {
+            core?.controller?.iframeEvent("error", key, 0, 0)
+        }
+    }
+
+    override fun pause() { watch?.pause(); js("kPause()") }
+    override fun resume() { watch?.resume(); js("kPlay()") }
+    override fun seek(ms: Long) { watch?.seek(ms / 1000); js("kSeek(${ms / 1000})") }
+    override fun setVolume(v: Int) { watch?.setVolume(v); js("kVol($v)") }
     private var subsOffWanted = true
     override fun setSubs(off: Boolean) {
         subsOffWanted = off
         if (pageReady) web?.evaluateJavascript("kSubs($off)", null)
     }
     override fun stop() {
+        watch?.stop()
         if (pageReady) web?.evaluateJavascript("kStop()", null)
         web?.visibility = View.GONE
     }
