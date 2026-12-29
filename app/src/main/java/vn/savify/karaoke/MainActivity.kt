@@ -9196,6 +9196,10 @@ class MainActivity : Activity(), IframeHost {
     inner class Bridge {
         @JavascriptInterface
         fun state(key: String, st: String) {
+            if (st == "stuck") {   // khung nhung dung o anh bia: cham vao nut Play
+                runOnUiThread { web?.let { if (it.visibility == View.VISIBLE) tapCenter(it) } }
+                return
+            }
             core?.controller?.iframeEvent("ready", key, 0, 0)
         }
 

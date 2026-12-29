@@ -12,6 +12,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hid
 <div id="p"></div>
 <script>
 var yt = null, ready = false, pend = null, key = '', vol = 100, timer = null, subsOff = true, ccTimer = null;
+// want = dang can phat; stuck = so giay lien tiep dang can phat ma video van dung
+var want = false, stuck = 0, forcedMute = false;
+var begun = false;   // video nay da chay lan nao chua: chay roi thi KHONG cham man hinh nua
 
 function onYouTubeIframeAPIReady() {
   yt = new YT.Player('p', {
@@ -25,6 +28,7 @@ function onYouTubeIframeAPIReady() {
         if (pend) { var a = pend; pend = null; kLoad(a[0], a[1], a[2]); }
       },
       onStateChange: function (e) {
+        if (e.data === 1) begun = true;
         if (e.data === 0) KBridge.ended(key);
         if (e.data === 1) { noCc(); KBridge.state(key, 'playing'); }
       },
@@ -55,6 +59,9 @@ kSubs(true);
 
 function kLoad(id, k, s) {
   key = k;
+  want = true;
+  stuck = 0;
+  begun = false;
   if (!ready) { pend = [id, k, s]; return; }
   yt.loadVideoById({ videoId: id, startSeconds: s || 0 });
   yt.setVolume(vol);
@@ -65,11 +72,26 @@ function kLoad(id, k, s) {
     }, 1000);
   }
 }
-function kPause() { if (ready) yt.pauseVideo(); }
-function kPlay() { if (ready) yt.playVideo(); }
+function kPause() { want = false; if (ready) yt.pauseVideo(); }
+function kPlay() { want = true; stuck = 0; if (ready) yt.playVideo(); }
+
+// Video tu dung (chan tu phat...) thi tu bam phat; 4 giay van dung thi phat tat tieng truoc roi mo lai
+setInterval(function () {
+  if (!ready || !want) return;
+  var s = yt.getPlayerState();
+  if (s === 1) {
+    begun = true;
+    stuck = 0;
+    if (forcedMute) { forcedMute = false; yt.unMute(); yt.setVolume(vol); }
+  } else if (s === -1 || s === 2 || s === 5) {
+    if (++stuck === 4) { forcedMute = true; yt.mute(); }
+    yt.playVideo();
+    if (!begun && (stuck === 3 || stuck === 6 || stuck === 9)) KBridge.state(key, 'stuck');
+  }
+}, 1000);
 function kSeek(sec) { if (ready) yt.seekTo(sec, true); }
 function kVol(v) { vol = v; if (ready) yt.setVolume(v); }
-function kStop() { key = ''; pend = null; if (ready) yt.stopVideo(); }
+function kStop() { want = false; key = ''; pend = null; if (ready) yt.stopVideo(); }
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body>
